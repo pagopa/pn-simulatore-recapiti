@@ -145,54 +145,6 @@ def recupero_residui(deliveryDate,prefix_s3,mese_recupero_dati_string):
     return count_csv
 
 
-def gestione_residui(mese_recupero_dati_string):
-    """
-    Funzione che gestisce la logica dei residui e ritorna la lista dei file da importare nella prima settimana di run
-
-    Args:
-        mese_recupero_dati_string (string): data della prima settimana di simulazione, nel formato yyyy-MM-dd
-    
-    Returns:
-        list of dict: lista contenente un dizionario per ogni file csv dei residui che dovrà essere importato nella prima settimana di simulazione
-    """
-    mese_recupero_dati = date.fromisoformat(mese_recupero_dati_string)
-    # controlliamo se vogliamo simulare il mese in cui ci troviamo, un mese passato o il mese successivo
-    if (mese_recupero_dati.year,mese_recupero_dati.month) == (date_today.year,date_today.month):
-        # SIMULAZIONE MESE CORRENTE
-        if calcolo_numero_settimana_attuale_nel_mese(date_today) == 0:
-            # caso in cui siamo nella prima settimana, quindi il mese inizia con lunedì oppure il mese inizia a cavallo con la fine del precedente
-            delivery_date_residui = mese_recupero_dati - timedelta(days=7)
-        else:
-            # caso in cui siamo dalla seconda settimana in poi
-            delivery_date_residui = mese_recupero_dati
-        # se siamo al lunedì della settimana corrente devo considerare quella precedente perché pianificazione gira il lunedì
-        if date_today==delivery_date_residui:
-            delivery_date_residui = delivery_date_residui - timedelta(days=7)
-    elif (mese_recupero_dati.year,mese_recupero_dati.month) > (date_today.year,date_today.month):
-        # SIMULAZIONE MESE FUTURO CUT-OFF (ricorda: da requisito, recuperiamo i residui solo se simuliamo il mese successivo)
-        if mese_recupero_dati.year == date_today.year and ((mese_recupero_dati.month - date_today.month) == 1):
-            delivery_date_residui = date_today - timedelta(days=date_today.weekday())
-            # se siamo al lunedì della settimana corrente devo considerare quella precedente perché pianificazione gira il lunedì
-            if date_today==delivery_date_residui:
-                delivery_date_residui = delivery_date_residui - timedelta(days=7)   
-        else:
-            delivery_date_residui = None
-    else:
-        # SIMULAZIONE MESE PASSATO
-        delivery_date_residui = mese_recupero_dati
-    # recuperiamo i residui per poi fare import data sulla prima settimana di simulazione
-    if delivery_date_residui:
-        print(f'La delivery date per il recupero dei residui è: {delivery_date_residui}')
-        prefix_s3 = 'input/'+date_today[:4]+'/'+date_today[5:7]+'/'+date_today[8:10]+'/'+mese_recupero_dati_string[:7]+'/Residui/'+str(delivery_date_residui)
-        numero_file_residui = recupero_residui(str(delivery_date_residui),prefix_s3,mese_recupero_dati_string)['contatore']
-        if numero_file_residui != 0:
-            print("Per questa simulazione ci sono residui!")
-        else:
-            print("Per questa simulazione non sono stati trovati residui da recuperare!")
-    else:
-        print("Per questa simulazione non verranno recuperati residui!")
-
-
 # Mese recupero dati
 mese_recupero_dati_string = args['mese_recupero_dati']
 # Data corrente
