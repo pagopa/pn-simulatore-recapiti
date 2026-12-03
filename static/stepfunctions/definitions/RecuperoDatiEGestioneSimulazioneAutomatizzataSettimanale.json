@@ -164,7 +164,7 @@
                   },
                   "Skip CREATE CSV POSTALIZZAZIONI": {
                     "Type": "Pass",
-                    "End": true
+                    "Next": "Run RECUPERO RESIDUI?"
                   },
                   "CREATE CSV POSTALIZZAZIONI": {
                     "Type": "Task",
@@ -187,11 +187,62 @@
                         "--mese_recupero_dati.$": "$.mese_recupero_dati"
                       }
                     },
+                    "Next": "Run RECUPERO RESIDUI?"
+                  },
+                  "Run RECUPERO RESIDUI?": {
+                    "Type": "Choice",
+                    "Choices": [
+                      {
+                        "Next": "RECUPERO RESIDUI",
+                        "Variable": "$$.Execution.Input.run_recupero_residui",
+                        "NumericEquals": 1
+                      }
+                    ],
+                    "Default": "Skip RECUPERO RESIDUI"
+                  },
+                  "RECUPERO RESIDUI": {
+                    "Type": "Task",
+                    "Resource": "arn:aws:states:::glue:startJobRun.sync",
+                    "Parameters": {
+                      "JobName": "${RecuperoResidualPapersGlueJobName}",
+                      "Arguments": {
+                        "--mese_recupero_dati.$": "$.mese_recupero_dati"
+                      }
+                    },
+                    "ResultPath": null,
+                    "Next": "MERGE   DB"
+                  },
+                  "MERGE   DB": {
+                    "Type": "Task",
+                    "Resource": "arn:aws:states:::lambda:invoke",
+                    "Parameters": {
+                      "Payload.$": "$",
+                      "FunctionName": "${MergeResidualPapersDBLambdaArn}"
+                    },
+                    "Retry": [
+                      {
+                        "ErrorEquals": [
+                          "Lambda.ServiceException",
+                          "Lambda.AWSLambdaException",
+                          "Lambda.SdkClientException",
+                          "Lambda.TooManyRequestsException"
+                        ],
+                        "IntervalSeconds": 1,
+                        "MaxAttempts": 3,
+                        "BackoffRate": 2,
+                        "JitterStrategy": "FULL"
+                      }
+                    ],
+                    "ResultPath": "$.output_lambda_MERGEDB",
+                    "End": true
+                  },
+                  "Skip RECUPERO RESIDUI": {
+                    "Type": "Pass",
                     "End": true
                   },
                   "Skip SENDER LIMIT + CREATE CSV POSTALIZZAZIONI": {
                     "Type": "Pass",
-                    "End": true
+                    "Next": "Run RECUPERO RESIDUI?"
                   }
                 }
               }

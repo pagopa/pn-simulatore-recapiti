@@ -172,7 +172,7 @@ if output_prefix == None:
     raise Exception("Nessuna folder input/yyyy/MM/dd_di_estrazione/yyyy_MM_simulazione su S3 creata negli ultimi 120 gg")
 
 
-path = "s3://"+s3_bucket+"/"+output_prefix+'dati_extra/cap_capacities/original'
+path = output_prefix+'dati_extra/cap_capacities/original/'
 
 s3_resource = boto3.resource('s3')
 bucket = s3_resource.Bucket(s3_bucket) # eliminiamo eventuali cap capacities esistenti

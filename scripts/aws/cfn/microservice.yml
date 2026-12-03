@@ -1085,6 +1085,54 @@ Resources:
                   - secretsmanager:GetSecretValue
                 Resource: !Ref SvcSimulatorUserSecretArn
 
+  # Lambda MergeResidualPapersDB
+  MergeResidualPapersDBLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${MicroServiceUniqueName}-Lambda-MergeResidualPapersDB'
+      Runtime: python3.13
+      Handler: lambda_function.lambda_handler
+      Timeout: 300
+      MemorySize: 128
+      Role: !GetAtt MergeResidualPapersDBLambdaRole.Arn
+      Code:
+        S3Bucket: !Ref MicroserviceBucketName
+        S3Key: !Sub '${MicroserviceBucketBaseKey}/functions_zip/MergeResidualPapersDB.zip'
+      VpcConfig:
+        SecurityGroupIds:
+          - !Ref RdsSimulatorSecurityGroupId
+        SubnetIds: !Split [',', !Ref VPNServicesSubnetsIds]
+      Environment:
+        Variables:
+          DB_HOST: !Ref RdsSimulatorEndpointAddress
+          DB_PORT: !Ref RdsSimulatorPort
+          DB_NAME: !Ref RdsSimulatorDbName
+          secretsManager_SecretId: !Ref SvcSimulatorUserSecretArn
+
+  MergeResidualPapersDBLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-${MicroServiceUniqueName}-lambda-mergeresidualpapersdb-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: SecretsManagerAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource: !Ref SvcSimulatorUserSecretArn
+
   # Lambda RimozioneDuplicatiDeclaredCapacity
   RimozioneDuplicatiDeclaredCapacityLambda:
     Type: AWS::Lambda::Function
@@ -1604,6 +1652,40 @@ Resources:
           - !Sub "pn-simulatore-recapiti-glue-network-connection-${EnvironmentType}"
       ExecutionProperty:
         MaxConcurrentRuns: 1
+  
+  RecuperoResidualPapersGlueJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Sub "${ProjectName}-${MicroServiceUniqueName}-Glue-RecuperoResidualPapers"
+      Role: !GetAtt GlueJobSimulatoreRole.Arn
+      Command:
+        Name: glueetl
+        ScriptLocation: !Sub "s3://${MicroserviceBucketName}/${MicroserviceBucketBaseKey}/static/glue/scripts/RecuperoResidualPapers.py"
+        PythonVersion: "3"
+      DefaultArguments:
+        "--job-bookmark-option": "job-bookmark-disable"
+        "--enable-metrics": "true"
+        "--enable-spark-ui": "true"
+        "--spark-event-logs-path": !Sub "s3://aws-glue-assets-${AWS::AccountId}-${AWS::Region}/sparkHistoryLogs/"
+        "--enable-job-insights": "true"
+        "--enable-glue-datacatalog": "true"
+        "--enable-continuous-cloudwatch-log": "true"
+        "--job-language": "python"
+        "--TempDir": !Sub "s3://aws-glue-assets-${AWS::AccountId}-${AWS::Region}/temporary/"
+        "--jdbc_connection": !Sub "jdbc:postgresql://${RdsSimulatorReadEndpointAddress}/${RdsSimulatorDbName}"
+        "--s3_bucket": !Ref SimulatoreDataBucketName
+        "--secretsManager_SecretId": !Ref SvcSimulatorUserSecretArn
+      MaxRetries: 0
+      Timeout: 480
+      GlueVersion: "5.0"
+      WorkerType: G.1X
+      NumberOfWorkers: 2
+      ExecutionClass: STANDARD
+      Connections:
+        Connections:
+          - !Sub "pn-simulatore-recapiti-glue-network-connection-${EnvironmentType}"
+      ExecutionProperty:
+        MaxConcurrentRuns: 1
 
   # Step Functions
   GestioneSimulazioneStateFunctionRole:
@@ -1627,9 +1709,6 @@ Resources:
                   - lambda:InvokeFunction
                 Resource:
                   - !GetAtt ConfigurazioneSimulazioneLambda.Arn
-                  - !GetAtt CalcoloPrimaSettimanaLambda.Arn
-                  - !GetAtt MergeSenderLimitDBLambda.Arn
-                  - !GetAtt MergeDeclaredCapacityDBLambda.Arn
                   - !GetAtt ListaFileImportDataLambda.Arn
                   - !GetAtt ImportDataLambda.Arn
                   - !GetAtt InsertMockCapacitiesLambda.Arn
@@ -1729,6 +1808,7 @@ Resources:
                   - !GetAtt CalcoloPrimaSettimanaLambda.Arn
                   - !GetAtt MergeDeclaredCapacityDBLambda.Arn
                   - !GetAtt MergeSenderLimitDBLambda.Arn
+                  - !GetAtt MergeResidualPapersDBLambda.Arn
               - Effect: Allow
                 Action:
                   - glue:StartJobRun
@@ -1740,6 +1820,7 @@ Resources:
                   - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:job/${RecuperoDeclaredCapacityCAPS3GlueJob}"
                   - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:job/${RecuperoSenderLimitDeltaGlueJob}"
                   - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:job/${GenerazioneCsvImportDataGlueJob}"
+                  - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:job/${RecuperoResidualPapersGlueJob}"
               - Effect: Allow
                 Action:
                   - states:StartExecution
@@ -1796,6 +1877,8 @@ Resources:
         RecuperoSenderLimitDeltaGlueJobName: !Ref RecuperoSenderLimitDeltaGlueJob
         MergeSenderLimitDBLambdaArn: !GetAtt MergeSenderLimitDBLambda.Arn
         GenerazioneCsvImportDataGlueJobName: !Ref GenerazioneCsvImportDataGlueJob
+        RecuperoResidualPapersGlueJobName: !Ref RecuperoResidualPapersGlueJob
+        MergeResidualPapersDBLambdaArn: !GetAtt MergeResidualPapersDBLambda.Arn
         GestioneSimulazioneStateMachineArn: !Sub "arn:aws:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${ProjectName}-${MicroServiceUniqueName}-sf-GestioneSimulazione"
       TracingConfiguration:
         Enabled: false
