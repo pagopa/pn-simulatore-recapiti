@@ -506,12 +506,16 @@ def calcolo_prima_settimana(data_string):
 
 
 
-def crea_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tipo_trigger, timestamp_esecuzione):
+def crea_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tipo_trigger, timestamp_esecuzione, flag_residui):
     """
     Questa funzione crea un nuovo trigger eventbridge scheduler su AWS
     
     Args:
         id_simulazione (string): identificativo univoco della simulazione di riferimento
+        mese_da_simulare (string): mese della simulazione da salvare sul db, formato yyyy-MM
+        tipo_trigger (string):  tipo trigger della simulazione aggiornato da salvare sul db
+        timestamp_esecuzione (datetime): datetime now nel formato yyyy-MM-dd HH:mm:ss
+        flag_residui (boolean):flag selezionabile nello STEP 1 che consente all'utente di decidere se recuperare o meno i residui durante la simulazione
     """
     settimana_del_mese_simulazione = calcolo_prima_settimana(mese_da_simulare)
     config = Config(retries={'mode': 'standard', 'max_attempts': 10})
@@ -520,7 +524,8 @@ def crea_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tipo_tr
     payload = {
         "mese_simulazione": settimana_del_mese_simulazione, # formato yyyy-MM-dd
         "id_simulazione_manuale": str(id_simulazione),
-        "tipo_simulazione": "Manuale"
+        "tipo_simulazione": "Manuale",
+        "gestione_residui_simulazione": 1 if flag_residui else 0
     }
     if tipo_trigger=='Now':
         schedule_time = (datetime.now(ZoneInfo("Europe/Rome")) + timedelta(minutes=2)).astimezone(timezone.utc).replace(tzinfo=None).replace(microsecond=0).isoformat()
@@ -540,12 +545,16 @@ def crea_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tipo_tr
     ) 
 
 
-def modifica_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tipo_trigger, timestamp_esecuzione):
+def modifica_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tipo_trigger, timestamp_esecuzione, flag_residui):
     """
     Questa funzione modifica un trigger eventbridge scheduler esistente su AWS
     
     Args:
         id_simulazione (string): identificativo univoco della simulazione di riferimento
+        mese_da_simulare (string): mese della simulazione da salvare sul db, formato yyyy-MM
+        tipo_trigger (string):  tipo trigger della simulazione aggiornato da salvare sul db
+        timestamp_esecuzione (datetime): datetime now nel formato yyyy-MM-dd HH:mm:ss
+        flag_residui (boolean):flag selezionabile nello STEP 1 che consente all'utente di decidere se recuperare o meno i residui durante la simulazione
     """
     settimana_del_mese_simulazione = calcolo_prima_settimana(mese_da_simulare)
     config = Config(retries={'mode': 'standard', 'max_attempts': 10})
@@ -554,7 +563,8 @@ def modifica_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tip
     payload = {
         "mese_simulazione": settimana_del_mese_simulazione, # formato yyyy-MM-dd
         "id_simulazione_manuale": str(id_simulazione),
-        "tipo_simulazione": "Manuale"
+        "tipo_simulazione": "Manuale",
+        "gestione_residui_simulazione": 1 if flag_residui else 0
     }
     if tipo_trigger=='Now':
         schedule_time = (datetime.now(ZoneInfo("Europe/Rome")) + timedelta(minutes=2)).astimezone(timezone.utc).replace(tzinfo=None).replace(microsecond=0).isoformat()
@@ -598,7 +608,7 @@ def recupero_parametri_input_utente(request):
     Returns:
         string: nome della simulazione inserito dall'utente
         string: descrizione della simulazione inserita dall'utente
-        string: datetime now nel formato yyyy-MM-dd HH:mm:ss
+        datetime: datetime dello start della simulazione nel formato yyyy-MM-dd HH:mm:ss
         string: schedule o now
         string: Bozza o Schedulata-Inlavorazione
         string: mese della simulazione scelto dall'utente, formato yyyy-MM
@@ -653,7 +663,7 @@ def salvataggio_db_nuova_simulazione(nome_simulazione,descrizione_simulazione,st
         descrizione_simulazione (string): descrizione della simulazione da salvare sul db
         stato (string): stato della simulazione da salvare sul db
         tipo_trigger (string): tipo trigger della simulazione da salvare sul db
-        timestamp_esecuzione (string): datetime now nel formato yyyy-MM-dd HH:mm:ss
+        timestamp_esecuzione (datetime): datetime dello start della simulazione nel formato yyyy-MM-dd HH:mm:ss
         mese_da_simulare (string): mese della simulazione da salvare sul db, formato yyyy-MM
         tipo_capacita_da_modificare (string): tipo capacità modificata della simulazione da salvare sul db
         tipo_simulazione (string): tipo trigger della simulazione da salvare sul db
@@ -731,7 +741,7 @@ def aggiornamento_db_simulazione_esistente(id_simulazione,nome_simulazione,descr
         descrizione_simulazione (string): descrizione della simulazione aggiornato da salvare sul db
         stato (string): stato della simulazione aggiornato da salvare sul db
         tipo_trigger (string): tipo trigger della simulazione aggiornato da salvare sul db
-        timestamp_esecuzione (string): datetime now nel formato yyyy-MM-dd HH:mm:ss
+        timestamp_esecuzione (datetime): datetime dello start della simulazione nel formato yyyy-MM-dd HH:mm:ss
         mese_da_simulare (string): mese della simulazione aggiornato da salvare sul db, formato yyyy-MM
         tipo_capacita_da_modificare (string): tipo capacità modificata della simulazione aggiornato da salvare sul db
         tipo_simulazione (string): tipo trigger della simulazione aggiornato da salvare sul db

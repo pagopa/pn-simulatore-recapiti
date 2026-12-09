@@ -48,7 +48,7 @@
                     "Choices": [
                       {
                         "Next": "DECLARED CAPACITY",
-                        "Variable": "$$.Execution.Input.run_declared_capacity",
+                        "Variable": "$.run_declared_capacity",
                         "NumericEquals": 1
                       }
                     ],
@@ -104,12 +104,12 @@
                     "Choices": [
                       {
                         "Next": "SENDER LIMIT",
-                        "Variable": "$$.Execution.Input.run_sender_limit",
+                        "Variable": "$.run_sender_limit",
                         "NumericEquals": 1
                       },
                       {
                         "Next": "CREATE CSV POSTALIZZAZIONI",
-                        "Variable": "$$.Execution.Input.run_create_csv_postalizzazioni_without_sender_limit",
+                        "Variable": "$.run_create_csv_postalizzazioni_without_sender_limit",
                         "NumericEquals": 1
                       }
                     ],
@@ -156,7 +156,7 @@
                     "Choices": [
                       {
                         "Next": "CREATE CSV POSTALIZZAZIONI",
-                        "Variable": "$$.Execution.Input.run_create_csv_postalizzazioni_after_sender_limit",
+                        "Variable": "$.run_create_csv_postalizzazioni_after_sender_limit",
                         "NumericEquals": 1
                       }
                     ],
@@ -187,14 +187,15 @@
                         "--mese_recupero_dati.$": "$.mese_recupero_dati"
                       }
                     },
-                    "Next": "Run RECUPERO RESIDUI?"
+                    "Next": "Run RECUPERO RESIDUI?",
+                    "ResultPath": null
                   },
                   "Run RECUPERO RESIDUI?": {
                     "Type": "Choice",
                     "Choices": [
                       {
                         "Next": "RECUPERO RESIDUI",
-                        "Variable": "$$.Execution.Input.run_recupero_residui",
+                        "Variable": "$.run_recupero_residui",
                         "NumericEquals": 1
                       }
                     ],
@@ -276,7 +277,8 @@
         "Input": {
           "tipo_simulazione": "Automatizzata",
           "id_simulazione_manuale": "-",
-          "mese_simulazione.$": "$.output_lambda_CalcoloPrimaSettimana.Payload.mese_simulazione"
+          "mese_simulazione.$": "$.output_lambda_CalcoloPrimaSettimana.Payload.mese_simulazione",
+          "gestione_residui_simulazione.$": "$.gestione_residui_simulazione"
         }
       },
       "End": true

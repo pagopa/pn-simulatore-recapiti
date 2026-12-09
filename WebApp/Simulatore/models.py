@@ -20,6 +20,7 @@ class table_simulazione(models.Model):
     TIPO_SIMULAZIONE = models.CharField(max_length=25, null=True) # [Manuale, Automatizzata]
     PIANIFICAZIONE_POSTALIZZAZIONI = models.CharField(max_length=60, null=True) # ['Utilizza le commesse di default', 'Utilizza le commesse di default e le commesse di mock', 'Utilizza solo le commesse di mock']
     POSTALIZZAZIONI_FUORI_COMMESSA = models.BooleanField(null=True) # flag "Aggiungi postalizzazioni fuori commessa" selezionabile nello STEP 2 
+    FLAG_RESIDUI = models.BooleanField(null=True) # flag selezionabile nello STEP 1 che consente all'utente di decidere se recuperare o meno i residui durante la simulazione
     class Meta:
         db_table = 'SIMULAZIONE'
         indexes = [
