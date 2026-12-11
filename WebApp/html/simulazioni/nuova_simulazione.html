@@ -90,6 +90,25 @@
             <br>
             <div class="row mb-3 align-items-center">
                 <div class="col-auto">
+                    <label class="form-label"><b>Flag recupero residui</b></label>
+                </div>
+                <div class="col-auto">
+                    <!-- Radio Resisuo Si -->
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="residuo_radiobutton_trigger" id="radiobutton_trigger_residuo_si" value="si" required {% if simulazione_selezionata.FLAG_RESIDUI == True %}checked{% endif %}>
+                        <label class="form-check-label" for="radiobutton_trigger_residuo_si">Si</label>
+                    </div>
+                </div>
+                <div class="col-auto">
+                    <!-- Radio Residuo No -->
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="residuo_radiobutton_trigger" id="radiobutton_trigger_residuo_no" value="no" {% if simulazione_selezionata.FLAG_RESIDUI == False %}checked{% endif %}>
+                        <label class="form-check-label" for="radiobutton_trigger_residuo_no">No</label>
+                    </div>
+                </div>
+            </div>
+            <div class="row mb-3 align-items-center">
+                <div class="col-auto">
                     <label class="form-label"><b>Mese da simulare</b></label>
                 </div>
                 <div class="col-auto w-50">
@@ -134,14 +153,14 @@
                     <button type="button" class="btn btn-primary btn-md d-none" onclick="getNomeUtente(utenteExtra=true)" id="buttonPostMax"> Inserire postalizzazioni fuori commessa </button>
                 </div>
                 <div class = "col-4 ">
-                    <input class="form-check-input" type="checkbox" value="" id="checkbox_postalizzazioni_fuori_commessa" {% if simulazione_selezionata.POSTALIZZAZIONI_FUORI_COMMESSA %}checked{% endif %} disabled>
+                    <input class="form-check-input" type="checkbox" value="" id="checkbox_postalizzazioni_fuori_commessa" {% if simulazione_selezionata.POSTALIZZAZIONI_FUORI_COMMESSA %}checked{% endif %}>
                     <label class="form-check-label" for="checkbox_postalizzazioni_fuori_commessa"> Aggiungi postalizzazioni fuori commessa</label>
                 </div>
             </div>
             <div class="row">
                     <label class="form-label"><b>Scegliere la modalità di pianificazione delle postalizzazioni:</b></label>
             </div>
-            <select required class="form-select" name="pianificazione_postalizzazioni" id="pianificazione_postalizzazioni" aria-label="Default select example" disabled>
+            <select required class="form-select" name="pianificazione_postalizzazioni" id="pianificazione_postalizzazioni" aria-label="Default select example">
                 <option selected enabled value="Utilizza le commesse di default">Utilizza le commesse di default</option>
                 <option value="Utilizza le commesse di default e le commesse di mock" {% if simulazione_selezionata.PIANIFICAZIONE_POSTALIZZAZIONI == 'Utilizza le commesse di default e le commesse di mock' %}selected{% endif %}>Utilizza le commesse di default e le commesse di mock</option>
                 <option value="Utilizza solo le commesse di mock" {% if simulazione_selezionata.PIANIFICAZIONE_POSTALIZZAZIONI == 'Utilizza solo le commesse di mock' %}selected{% endif %}>Utilizza solo le commesse di mock</option>
@@ -443,6 +462,7 @@
     const select_mese_da_simulare = document.getElementById('mese_da_simulare');
     const radiobox_schedule = document.getElementById("radiobutton_trigger_schedule");
     const radiobox_now = document.getElementById("radiobutton_trigger_now");
+    const radiobox_residui_si = document.getElementById("radiobutton_trigger_residuo_si");
     const input_datetime_schedule = document.getElementById("timeSchedule");
     const datetimeField = document.getElementById("datetimeField");
     // variabile che ospiterà l'id_simulazione in caso di nuova simulazione o modifica simulazione
@@ -476,6 +496,7 @@
         let bozza_descrizione_simulazione = document.getElementById("descrizione_simulazione").value;
         let bozza_mese_da_simulare = select_mese_da_simulare.value;
         let bozza_radiobox_schedule = radiobox_schedule.checked;
+        let bozza_radiobox_residui_si = radiobox_residui_si.checked;
         let bozza_radiobox_now = radiobox_now.checked;
         let bozza_datetime_schedule = input_datetime_schedule.value;
 
@@ -492,6 +513,7 @@
                     'bozza_mese_da_simulare': bozza_mese_da_simulare,
                     'bozza_radiobox_schedule':bozza_radiobox_schedule,
                     'bozza_radiobox_now':bozza_radiobox_now,
+                    'bozza_radiobox_residui_si':bozza_radiobox_residui_si,
                     'input_datetime_schedule':bozza_datetime_schedule
                 }
             });
@@ -701,36 +723,39 @@
 <!-- Alert informativo che avvisa l'utente su eventuali residui che verranno recuperati -->
 <script>
     function recupero_data_residui() {
-        if (select_mese_da_simulare.value != '' && ((radiobox_schedule.checked && input_datetime_schedule.value !== "") || (radiobox_now.checked))) {
-            $.ajax({
-                url: '/recupero_data_residui_ajax',
-                type: 'GET',
-                data: {
-                    'select_mese_da_simulare': select_mese_da_simulare.value, 
-                    'radiobox_schedule':radiobox_schedule.checked, 
-                    'input_datetime_schedule':input_datetime_schedule.value,
-                    'radiobox_now': radiobox_now.checked
-                },
-                success: function(resp){
-                    if (resp['data_residui'] != null){
-                        document.getElementById('informativa_residui').innerHTML = `Sulla base dei dati inseriti in Data-ora pianificazione e Mese da simulare, per questa simulazione verranno recuperati i residui del ${resp['data_residui']}`;
-                    } else {
-                        document.getElementById('informativa_residui').innerHTML = `Sulla base dei dati inseriti in Data-ora pianificazione e Mese da simulare, per questa simulazione non verranno recuperati residui`;
+        if (radiobox_residui_si.checked){
+            if ((select_mese_da_simulare.value != '' && ((radiobox_schedule.checked && input_datetime_schedule.value !== "") || (radiobox_now.checked)))) {
+                $.ajax({
+                    url: '/recupero_data_residui_ajax',
+                    type: 'GET',
+                    data: {
+                        'select_mese_da_simulare': select_mese_da_simulare.value, 
+                        'radiobox_schedule':radiobox_schedule.checked, 
+                        'input_datetime_schedule':input_datetime_schedule.value,
+                        'radiobox_now': radiobox_now.checked
+                    },
+                    success: function(resp){
+                        if (resp['data_residui'] != null){
+                            document.getElementById('informativa_residui').innerHTML = `Sulla base dei dati inseriti in Data-ora pianificazione e Mese da simulare, per questa simulazione verranno recuperati i residui del ${resp['data_residui']}`;
+                        } else {
+                            document.getElementById('informativa_residui').innerHTML = `Sulla base dei dati inseriti in Data-ora pianificazione e Mese da simulare, per questa simulazione non verranno recuperati residui`;
+                        }
+                    },
+                    error: function(resp){
+                        document.getElementById('informativa_residui').innerHTML = '';
                     }
-                },
-                error: function(resp){
-                    document.getElementById('informativa_residui').innerHTML = '';
-                }
-            });
-        }
-        else{
-            document.getElementById('informativa_residui').innerHTML = '';
+                });
+            }
+            else{
+                document.getElementById('informativa_residui').innerHTML = '';
+            }
         }
     }
     // aggiungiamo l'eventlistener sulle change della select del mese da simulare e sui radiobox schedule/now (con conseguente )
     select_mese_da_simulare.addEventListener('change', recupero_data_residui);
     radiobox_schedule.addEventListener('change', recupero_data_residui);
     radiobox_now.addEventListener('change', recupero_data_residui);
+    radiobox_residui_si.addEventListener('change', recupero_data_residui);
     input_datetime_schedule.addEventListener('input', recupero_data_residui);
 </script>
 
@@ -846,12 +871,25 @@
                     var counter_livello_2 = 0;
                     // scorriamo regione+'_'+cod_sigla_provincia+'_'+product per ogni recapitista
                     for (var singola_regione_codsiglaprovincia_product in resp.lista_output_capacity_setting[recapitista]){
+                        var post_monthly_estimate_default = resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['post_monthly_estimate_default'];
+                        var post_monthly_estimate_mock = resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['post_monthly_estimate_mock'];
+                        var post_monthly_estimate_fuori_commessa = resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['post_monthly_estimate_fuori_commessa'];
+                        var post_monthly_estimate_totale = parseInt(post_monthly_estimate_default);
+                        var info_post_monthly_estimate = `DEFAULT: ${post_monthly_estimate_default}`;
+                        if (post_monthly_estimate_mock != null) {
+                            post_monthly_estimate_totale += parseInt(post_monthly_estimate_mock);
+                            info_post_monthly_estimate += `\nMOCK: ${post_monthly_estimate_mock}`;
+                        }
+                        if (post_monthly_estimate_fuori_commessa != null) {
+                            post_monthly_estimate_totale += parseInt(post_monthly_estimate_fuori_commessa);
+                            info_post_monthly_estimate += `\nFUORI_COMMESSA: ${post_monthly_estimate_fuori_commessa}`;
+                        }
                         content_capacita += `
                             <div class="accordion accordion_regprovprod" data-group="${singola_regione_codsiglaprovincia_product}">
                                 <div class="accordion-item">
                                     <h2 class="accordion-header">
                                         <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#recapitista_${counter_livello_1}_regione_provincia_product_${counter_livello_2}" aria-expanded="true" aria-controls="recapitista_${counter_livello_1}_regione_provincia_product_${counter_livello_2}">
-                                            <b>REGIONE: ${resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['regione']}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PROVINCIA: ${resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['provincia']}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PRODOTTI: ${resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['product']}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;N° POST. MENSILI${testo_asterisco}: <span class="somma_postalizzazioni">${resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['post_monthly_estimate']}</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CAPACITÀ TOTALE<span class="span_tipo_capacita_selezionata"></span>: <span class="somma_capacita"></span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="alert_mensile"></span></b>
+                                            <b>REGIONE: ${resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['regione']}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PROVINCIA: ${resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['provincia']}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PRODOTTI: ${resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['product']}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;N° POST. MENSILI${testo_asterisco}: <span class="somma_postalizzazioni">${post_monthly_estimate_totale}</span>&nbsp;&nbsp;<span><i class="fa-solid fa-circle-info" data-bs-toggle="tooltip" data-bs-placement="top" title="${info_post_monthly_estimate}"></i></span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CAPACITÀ TOTALE<span class="span_tipo_capacita_selezionata"></span>: <span class="somma_capacita"></span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="alert_mensile"></span></b>
                                         </button>
                                     </h2>
                                     <div id="recapitista_${counter_livello_1}_regione_provincia_product_${counter_livello_2}" class="accordion-collapse collapse">
@@ -881,6 +919,24 @@
                         // scorriamo i dati per ogni recapitista e componiamo le righe della tabella
                         counter_livello_3 = 0;
                         resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product].forEach(function(singola_capacity) {
+                            var post_weekly_estimate_default = singola_capacity.post_weekly_estimate_default;
+                            var post_weekly_estimate_mock = singola_capacity.post_weekly_estimate_mock;
+                            var post_weekly_estimate_fuori_commessa = singola_capacity.post_weekly_estimate_fuori_commessa;
+                            var count_residui = singola_capacity.count_residui;
+                            var post_weekly_estimate_totale = parseInt(singola_capacity.post_weekly_estimate_default);
+                            var info_post_weekly_estimate = `DEFAULT: ${singola_capacity.post_weekly_estimate_default}`;
+                            if (post_weekly_estimate_mock != null) {
+                                post_weekly_estimate_totale += parseInt(post_weekly_estimate_mock);
+                                info_post_weekly_estimate += `\nMOCK: ${post_weekly_estimate_mock}`;
+                            }
+                            if (post_weekly_estimate_fuori_commessa != null) {
+                                post_weekly_estimate_totale += parseInt(post_weekly_estimate_fuori_commessa);
+                                info_post_weekly_estimate += `\nFUORI_COMMESSA: ${post_weekly_estimate_fuori_commessa}`;
+                            }
+                            if (count_residui != null && counter_livello_3 == 0) { // i residui vanno aggiunti solo sulla prima settimana
+                                post_weekly_estimate_totale += parseInt(count_residui);
+                                info_post_weekly_estimate += `\nRESIDUI: ${count_residui}`;
+                            }
                             if (nuova_simulazione){
                                 capacita_bau_originale = singola_capacity.capacity;
                             }
@@ -900,7 +956,7 @@
                                 }
                             }
                             else if (resp.tipo_capacita_selezionata == 'Combinata'){
-                                if (singola_capacity.post_weekly_estimate >= capacita_bau_originale){
+                                if (post_weekly_estimate_totale >= capacita_bau_originale){
                                     if (nuova_simulazione){
                                         capacity = singola_capacity.peak_capacity;
                                     } else{
@@ -913,9 +969,9 @@
                                     capacita_reale = singola_capacity.original_capacity;
                                 }
                             }
-                            // quando post_weekly_estimate = 0 siamo nella situazione in cui l'utente ha aggiunto una nuova riga con il tasto '+'
+                            // quando post_weekly_estimate_totale = 0 siamo nella situazione in cui l'utente ha aggiunto una nuova riga con il tasto '+'
                             class_riga_aggiunta = '';
-                            if (singola_capacity.post_weekly_estimate == 0){
+                            if (post_weekly_estimate_totale == 0){
                                 capacita_bau_originale = capacita_bau_precedente;
                                 capacita_reale = capacita_reale_precedente;
                                 class_riga_aggiunta = 'class="riga-aggiunta"'
@@ -940,7 +996,7 @@
                                                         <td>${singola_capacity.regione}</td>
                                                         <td>${singola_capacity.cod_sigla_provincia}</td>
                                                         <td>${singola_capacity.product}</td>
-                                                        <td>${singola_capacity.post_weekly_estimate}</td>
+                                                        <td>${post_weekly_estimate_totale}&nbsp;&nbsp;<span><i class="fa-solid fa-circle-info" data-bs-toggle="tooltip" data-bs-placement="top" title="${info_post_weekly_estimate}"></i></span></td>
                                                         <td>${moment(singola_capacity.activation_date_from).format('DD/MM/YYYY')}</td>
                                                         <td>${moment(singola_capacity.activation_date_to).format('DD/MM/YYYY')}</td>
                                                         <td><input class="form-control text-center input_capacita" autocomplete="off" type="text" inputmode="numeric" step="1" maxlength="8" value="${capacity}" onkeydown="return (event.keyCode!=13);" oninput="this.value = this.value.replace(/[^0-9]/g, '')" onblur="controllo_valore_minimo(this)"><label class="m-0 p-0" style="font-size:12px">Capacità di riferimento: <span class="input_capacita_reale">${capacita_reale}</span></label></td>
@@ -1206,12 +1262,6 @@
     function getNomeUtente(utenteExtra=false) {
 
         const nomeUtente = $('#inputEnte').val().trim();
-        
-
-        // if (!nomeUtente) {
-        //     $('#inputEnte').addClass('is-invalid').focus();
-        //     return;
-        // }
 
         // $('#inputEnte').removeClass('is-invalid');
         if (!utenteExtra) {
@@ -1274,27 +1324,7 @@
             </tr>
             `;
             $('#table_postalizzazioni tbody').append(newRow);
-            // if (rowCount == 2) {
-            //     const riga = document.getElementById("riga-1");
-
-            //     const colAgg = document.createElement("td");
-            //     colAgg.classList.add("colonna-cestino");
-            //     colAgg.innerHTML = `
-            //     <button type="button"
-            //             class="btn btn-outline-danger btn-sm rimuovi_riga_tabella_step2" data-row="1" title="Rimuovi riga" id="button_cestino"><i class="fa-regular fa-trash-can"></i></button>
-            //             </td>`;
-            //     riga.appendChild(colAgg);
-            // }
         });
-
-
-        // rimuovi riga
-        // $('#table_postalizzazioni tbody').on('click', '.rimuovi_riga_tabella_step2', function() {
-        //     const rowId = $(this).data('row');
-        //     $(`#riga-${rowId}`).remove();
-        //     rowCount--;
-        //     console.log("conta linhas: ", rowCount);
-        // });
 
         // get provincia from regione selezionata
         $('#table_postalizzazioni tbody').on('change', '.regione-select', function() {
@@ -1320,20 +1350,6 @@
     });
 </script>
 
-<!-- <script>
-    function aggOrCancellCestino(){
-        if (rowCount == 1) {
-            const riga = document.getElementById("riga-1");
-            const td = riga.querySelector(".rimuovi_riga_tabella_step2");
-
-            if (td) {
-                td.remove(); 
-            }
-    }
-
-}
-document.getElementById("button_cestino").addEventListener("click", aggOrCancellCestino);
-</script> -->
 <!-- mostra/nascondi sezione STEP 2 se selezionata la checkbox "Utilizza le commesse di default" -->
 <script>
     const select_default = document.getElementById("pianificazione_postalizzazioni");
@@ -2042,21 +2058,4 @@ function unioneTabelle() {
         }
     });
 </script>
-
-<!-- <script>
-        
-    function inviaTabella(datiTabella) {
-        const dadosTabela1 = extrairDadosDaTabela('minhaTabela1');
-        fetch('/salvar-dados-tabela/', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRFToken': getCookie('csrftoken') // Não esqueça do CSRF Token do Django
-            },
-            body: JSON.stringify({ tabelas: dadosTabela1 })
-        })
-        .then(response => response.json())
-        .then(data => console.log('Sucesso:', data));
-    }
-</script> -->
 {% endblock %}

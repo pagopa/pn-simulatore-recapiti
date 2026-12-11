@@ -20,6 +20,7 @@ class table_simulazione(models.Model):
     TIPO_SIMULAZIONE = models.CharField(max_length=25, null=True) # [Manuale, Automatizzata]
     PIANIFICAZIONE_POSTALIZZAZIONI = models.CharField(max_length=60, null=True) # ['Utilizza le commesse di default', 'Utilizza le commesse di default e le commesse di mock', 'Utilizza solo le commesse di mock']
     POSTALIZZAZIONI_FUORI_COMMESSA = models.BooleanField(null=True) # flag "Aggiungi postalizzazioni fuori commessa" selezionabile nello STEP 2 
+    FLAG_RESIDUI = models.BooleanField(null=True) # flag selezionabile nello STEP 1 che consente all'utente di decidere se recuperare o meno i residui durante la simulazione
     class Meta:
         db_table = 'SIMULAZIONE'
         indexes = [
@@ -273,6 +274,38 @@ class table_sender_limit_mock(models.Model):
         ]
 
 
+class table_residui_produzione(models.Model):
+    ID = models.AutoField(primary_key=True)
+    DELIVERY_DATE_RESIDUI = models.DateField(null=True)
+    MESE_SIMULAZIONE = models.DateField(null=True)
+    CONTEGGIO_REQUEST_ID = models.IntegerField(null=True)
+    PRODUCT_TYPE = models.CharField(max_length=3, null=True)
+    PROVINCE = models.CharField(max_length=5, null=True)
+    class Meta:
+        db_table = 'RESIDUI_PRODUZIONE'
+        indexes = [
+            models.Index(fields=['DELIVERY_DATE_RESIDUI'], name='indice_delivery_date_residui'),
+            models.Index(fields=['MESE_SIMULAZIONE'], name='indice_mese_simulazione_2'),
+            models.Index(fields=['PROVINCE'], name='indice_province_4'),
+        ]
+
+
+class table_residui_produzione_delta(models.Model):
+    ID = models.AutoField(primary_key=True)
+    DELIVERY_DATE_RESIDUI = models.DateField(null=True)
+    MESE_SIMULAZIONE = models.DateField(null=True)
+    CONTEGGIO_REQUEST_ID = models.IntegerField(null=True)
+    PRODUCT_TYPE = models.CharField(max_length=3, null=True)
+    PROVINCE = models.CharField(max_length=5, null=True)
+    class Meta:
+        db_table = 'RESIDUI_PRODUZIONE_DELTA'
+        indexes = [
+            models.Index(fields=['DELIVERY_DATE_RESIDUI'], name='indice_delivery_date_residui_2'),
+            models.Index(fields=['MESE_SIMULAZIONE'], name='indice_mese_simulazione_3'),
+            models.Index(fields=['PROVINCE'], name='indice_province_5'),
+        ]
+        
+
 # VISTA view_output_capacity_setting_mock
 class view_output_capacity_setting_mock(pg.View):
     id = models.AutoField(primary_key=True)
@@ -286,6 +319,8 @@ class view_output_capacity_setting_mock(pg.View):
     SUM_WEEKLY_ESTIMATE_DEFAULT = models.IntegerField(null=True)
     SUM_MONTHLY_ESTIMATE_DEFAULT = models.IntegerField(null=True)
     SUM_MONTHLY_ESTIMATE_MOCK = models.IntegerField(null=True)
+    SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA = models.IntegerField(null=True)
+    COUNT_RESIDUI = models.IntegerField(null=True)
     REGIONE = models.CharField(max_length=50, null=True)
     PROVINCIA = models.CharField(max_length=50, null=True)
     COD_SIGLA_PROVINCIA = models.CharField(max_length=5, null=True)
@@ -297,8 +332,8 @@ class view_output_capacity_setting_mock(pg.View):
         WITH "MOCK_PROV" AS (
         SELECT "SENDER_LIMIT_MOCK"."SIMULAZIONE_ID", "SENDER_LIMIT_MOCK"."DELIVERY_DATE","SENDER_LIMIT_MOCK"."PRODUCT_TYPE", "SENDER_LIMIT_MOCK"."PA_ID","COD_SIGLA_PROVINCIA", "SENDER_LIMIT_MOCK"."MONTHLY_ESTIMATE"
         FROM public."SENDER_LIMIT_MOCK" 
-		INNER JOIN (SELECT DISTINCT "PROVINCIA", "COD_SIGLA_PROVINCIA" FROM public."CAP_PROV_REG") AS "PROV"
-  		ON "PROV"."COD_SIGLA_PROVINCIA" = public."SENDER_LIMIT_MOCK"."SUDDIVISIONE_GEOGRAFICA"
+        INNER JOIN (SELECT DISTINCT "PROVINCIA", "COD_SIGLA_PROVINCIA" FROM public."CAP_PROV_REG") AS "PROV"
+            ON "PROV"."COD_SIGLA_PROVINCIA" = public."SENDER_LIMIT_MOCK"."SUDDIVISIONE_GEOGRAFICA"
         WHERE "SUDDIVISIONE_GEOGRAFICA" IN (
         SELECT DISTINCT "COD_SIGLA_PROVINCIA" 
         FROM public."CAP_PROV_REG"
@@ -377,11 +412,45 @@ class view_output_capacity_setting_mock(pg.View):
         SELECT * 
         FROM "MONTHLY_MOCK_ITA_PROV"
         ),
-        "SUM_SENDERLIMIT_MOCK_BY_MONTH" AS (
-        SELECT "SIMULAZIONE_ID", "DELIVERY_DATE", "PRODUCT_TYPE",
-            "COD_SIGLA_PROVINCIA", SUM("MONTHLY_ESTIMATE") AS "SUM_MONTHLY_ESTIMATE"
+        "UNION_ALL_FLAG_FUORI_COMMESSA" AS (
+        SELECT *, CASE WHEN "PA_ID" = 'FUORI_COMMESSA' THEN 1 ELSE 0 END AS "FLAG_FUORI_COMMESSA" 
+        FROM "UNION_ALL"
+        ),
+        "SUM_MOCK_BY_MONTH" AS (
+        SELECT "SIMULAZIONE_ID", "DELIVERY_DATE", "PRODUCT_TYPE", 
+            "COD_SIGLA_PROVINCIA", SUM("MONTHLY_ESTIMATE") AS "SUM_MONTHLY_ESTIMATE_MOCK"
+        FROM "UNION_ALL_FLAG_FUORI_COMMESSA"
+        GROUP BY ("SIMULAZIONE_ID", "DELIVERY_DATE", "PRODUCT_TYPE","COD_SIGLA_PROVINCIA","FLAG_FUORI_COMMESSA")
+        HAVING "FLAG_FUORI_COMMESSA" = 0
+        ),
+        "SUM_FUORI_COMMESSA_BY_MONTH" AS (
+        SELECT "SIMULAZIONE_ID", "DELIVERY_DATE", "PRODUCT_TYPE", 
+            "COD_SIGLA_PROVINCIA", SUM("MONTHLY_ESTIMATE") AS "SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA"
+        FROM "UNION_ALL_FLAG_FUORI_COMMESSA"
+        GROUP BY ("SIMULAZIONE_ID", "DELIVERY_DATE", "PRODUCT_TYPE","COD_SIGLA_PROVINCIA","FLAG_FUORI_COMMESSA")
+        HAVING "FLAG_FUORI_COMMESSA" = 1
+        ),
+        "SENDERLIMIT_MOCK_BY_MONTH" AS (
+        SELECT "SIMULAZIONE_ID", "DELIVERY_DATE", "PRODUCT_TYPE","COD_SIGLA_PROVINCIA"
         FROM "UNION_ALL"
         GROUP BY ("SIMULAZIONE_ID", "DELIVERY_DATE", "PRODUCT_TYPE","COD_SIGLA_PROVINCIA")
+        ),
+        "SUM_SENDERLIMIT_MOCK_BY_MONTH" AS (
+        SELECT "SENDERLIMIT_MOCK_BY_MONTH"."SIMULAZIONE_ID",
+        "SENDERLIMIT_MOCK_BY_MONTH"."DELIVERY_DATE", "SENDERLIMIT_MOCK_BY_MONTH"."PRODUCT_TYPE",
+        "SENDERLIMIT_MOCK_BY_MONTH"."COD_SIGLA_PROVINCIA",
+        "SUM_MOCK_BY_MONTH"."SUM_MONTHLY_ESTIMATE_MOCK", "SUM_FUORI_COMMESSA_BY_MONTH"."SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA"
+        FROM "SENDERLIMIT_MOCK_BY_MONTH"
+        LEFT JOIN "SUM_MOCK_BY_MONTH"
+        ON "SENDERLIMIT_MOCK_BY_MONTH"."SIMULAZIONE_ID" = "SUM_MOCK_BY_MONTH"."SIMULAZIONE_ID"
+        AND "SENDERLIMIT_MOCK_BY_MONTH"."DELIVERY_DATE" = "SUM_MOCK_BY_MONTH"."DELIVERY_DATE"
+        AND "SENDERLIMIT_MOCK_BY_MONTH"."PRODUCT_TYPE" = "SUM_MOCK_BY_MONTH"."PRODUCT_TYPE"
+        AND "SENDERLIMIT_MOCK_BY_MONTH"."COD_SIGLA_PROVINCIA" = "SUM_MOCK_BY_MONTH"."COD_SIGLA_PROVINCIA"
+        LEFT JOIN "SUM_FUORI_COMMESSA_BY_MONTH"
+        ON "SENDERLIMIT_MOCK_BY_MONTH"."SIMULAZIONE_ID" = "SUM_FUORI_COMMESSA_BY_MONTH"."SIMULAZIONE_ID"
+        AND "SENDERLIMIT_MOCK_BY_MONTH"."DELIVERY_DATE" = "SUM_FUORI_COMMESSA_BY_MONTH"."DELIVERY_DATE"
+        AND "SENDERLIMIT_MOCK_BY_MONTH"."PRODUCT_TYPE" = "SUM_FUORI_COMMESSA_BY_MONTH"."PRODUCT_TYPE"
+        AND "SENDERLIMIT_MOCK_BY_MONTH"."COD_SIGLA_PROVINCIA" = "SUM_FUORI_COMMESSA_BY_MONTH"."COD_SIGLA_PROVINCIA"
         ),
         "SENDERLIMIT_BY_MONTH" AS (
         SELECT DISTINCT ON ("PA_ID","PRODUCT_TYPE", "DELIVERY_DATE","PROVINCE")
@@ -429,8 +498,38 @@ class view_output_capacity_setting_mock(pg.View):
         )
             AND (("SUM_SENDERLIMIT_BY_MONTH"."PRODUCT_TYPE"='890' AND public."DECLARED_CAPACITY"."PRODUCT_890"=true)
             OR ("SUM_SENDERLIMIT_BY_MONTH"."PRODUCT_TYPE"='AR' AND public."DECLARED_CAPACITY"."PRODUCT_AR"=true))
-        )
-        ,
+        ),
+        "FILTERED_CAPACITY_BY_PRODUCT_AND_RESIDUI" AS (
+        SELECT 
+            "FILTERED_CAPACITY_BY_PRODUCT"."UNIFIED_DELIVERY_DRIVER",
+        "FILTERED_CAPACITY_BY_PRODUCT"."ACTIVATION_DATE_FROM",
+        "FILTERED_CAPACITY_BY_PRODUCT"."ACTIVATION_DATE_TO",
+        "FILTERED_CAPACITY_BY_PRODUCT"."CAPACITY",
+        "FILTERED_CAPACITY_BY_PRODUCT"."PEAK_CAPACITY",
+        "FILTERED_CAPACITY_BY_PRODUCT"."PRODUCTION_CAPACITY",
+        "FILTERED_CAPACITY_BY_PRODUCT"."SUM_WEEKLY_ESTIMATE",
+        "FILTERED_CAPACITY_BY_PRODUCT"."SUM_MONTHLY_ESTIMATE",
+        "FILTERED_CAPACITY_BY_PRODUCT"."REGIONE",
+        "FILTERED_CAPACITY_BY_PRODUCT"."COD_SIGLA_PROVINCIA",
+        "FILTERED_CAPACITY_BY_PRODUCT"."PROVINCIA",
+        "FILTERED_CAPACITY_BY_PRODUCT"."PRODUCT_TYPE",
+        "FILTERED_CAPACITY_BY_PRODUCT"."PRODUCT_890",
+        "FILTERED_CAPACITY_BY_PRODUCT"."PRODUCT_AR",
+        "FILTERED_CAPACITY_BY_PRODUCT"."MONTH_DELIVERY",
+        public."RESIDUI_PRODUZIONE"."CONTEGGIO_REQUEST_ID" AS "COUNT_RESIDUI"
+        FROM "FILTERED_CAPACITY_BY_PRODUCT"
+        LEFT JOIN "RESIDUI_PRODUZIONE"
+        ON "FILTERED_CAPACITY_BY_PRODUCT"."COD_SIGLA_PROVINCIA" = "RESIDUI_PRODUZIONE"."PROVINCE"
+        AND "RESIDUI_PRODUZIONE"."PRODUCT_TYPE"="FILTERED_CAPACITY_BY_PRODUCT"."PRODUCT_TYPE"
+        AND (
+                "FILTERED_CAPACITY_BY_PRODUCT"."ACTIVATION_DATE_FROM" >= 
+                ("RESIDUI_PRODUZIONE"."MESE_SIMULAZIONE" + ((1 - EXTRACT(DOW FROM  "RESIDUI_PRODUZIONE"."MESE_SIMULAZIONE")::int + 7) % 7) * INTERVAL '1 day')
+                AND 
+                "FILTERED_CAPACITY_BY_PRODUCT"."ACTIVATION_DATE_FROM" <= 
+                (("RESIDUI_PRODUZIONE"."MESE_SIMULAZIONE" + INTERVAL '1 month') + ((1 - EXTRACT(DOW FROM "RESIDUI_PRODUZIONE"."MESE_SIMULAZIONE" + INTERVAL '1 month')::int + 7) % 7) * INTERVAL '1 day')
+                ) AND
+                EXTRACT(MONTH FROM "RESIDUI_PRODUZIONE"."MESE_SIMULAZIONE") = "FILTERED_CAPACITY_BY_PRODUCT"."MONTH_DELIVERY"
+        ),
         "FILTERED_CAPACITY_BY_PRODUCT_MOCK" AS (
         SELECT
         public."DECLARED_CAPACITY"."UNIFIED_DELIVERY_DRIVER",
@@ -439,7 +538,8 @@ class view_output_capacity_setting_mock(pg.View):
         public."DECLARED_CAPACITY"."CAPACITY",
         public."DECLARED_CAPACITY"."PEAK_CAPACITY",
         public."DECLARED_CAPACITY"."PRODUCTION_CAPACITY",
-        "SUM_SENDERLIMIT_MOCK_BY_MONTH"."SUM_MONTHLY_ESTIMATE" AS "SUM_MONTHLY_ESTIMATE_MOCK",
+        "SUM_SENDERLIMIT_MOCK_BY_MONTH"."SUM_MONTHLY_ESTIMATE_MOCK" AS "SUM_MONTHLY_ESTIMATE_MOCK",
+        "SUM_SENDERLIMIT_MOCK_BY_MONTH"."SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA" AS "SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA",
         "SUM_SENDERLIMIT_MOCK_BY_MONTH"."SIMULAZIONE_ID",
         "PROV_REG"."REGIONE",
         "PROV_REG"."COD_SIGLA_PROVINCIA",
@@ -460,7 +560,8 @@ class view_output_capacity_setting_mock(pg.View):
             * INTERVAL '1 day')
         AND 
         public."DECLARED_CAPACITY"."ACTIVATION_DATE_FROM" <= 
-        ((TO_DATE(CONCAT("SUM_SENDERLIMIT_MOCK_BY_MONTH"."DELIVERY_DATE", '-01'), 'YYYY-MM-DD') + INTERVAL '1 month') + ((1 - EXTRACT(DOW FROM TO_DATE(CONCAT("SUM_SENDERLIMIT_MOCK_BY_MONTH"."DELIVERY_DATE", '-01'), 'YYYY-MM-DD')+ INTERVAL '1 month')::int + 7) % 7) * INTERVAL '1 day')
+        ((TO_DATE(CONCAT("SUM_SENDERLIMIT_MOCK_BY_MONTH"."DELIVERY_DATE", '-01'), 'YYYY-MM-DD') + INTERVAL '1 month') + 
+        ((1 - EXTRACT(DOW FROM TO_DATE(CONCAT("SUM_SENDERLIMIT_MOCK_BY_MONTH"."DELIVERY_DATE", '-01'), 'YYYY-MM-DD')+ INTERVAL '1 month')::int + 7) % 7) * INTERVAL '1 day')
         )
             AND (("SUM_SENDERLIMIT_MOCK_BY_MONTH"."PRODUCT_TYPE"='890' AND public."DECLARED_CAPACITY"."PRODUCT_890"=true)
             OR ("SUM_SENDERLIMIT_MOCK_BY_MONTH"."PRODUCT_TYPE"='AR' AND public."DECLARED_CAPACITY"."PRODUCT_AR"=true))
@@ -471,19 +572,20 @@ class view_output_capacity_setting_mock(pg.View):
         ),
         "FILTERED_CAPACITY_BY_PRODUCT_AND_SIMULAZIONE" AS (
         SELECT * 
-        FROM "FILTERED_CAPACITY_BY_PRODUCT"
+        FROM "FILTERED_CAPACITY_BY_PRODUCT_AND_RESIDUI"
         INNER JOIN "SIMULAZIONI_MOCK"
-        ON "FILTERED_CAPACITY_BY_PRODUCT"."ACTIVATION_DATE_FROM" >= 
+        ON "FILTERED_CAPACITY_BY_PRODUCT_AND_RESIDUI"."ACTIVATION_DATE_FROM" >= 
             (TO_DATE(CONCAT("SIMULAZIONI_MOCK"."DELIVERY_DATE", '-01'), 'YYYY-MM-DD') + 
             ((1 - EXTRACT(DOW FROM TO_DATE(CONCAT("SIMULAZIONI_MOCK"."DELIVERY_DATE", '-01'), 'YYYY-MM-DD'))::int + 7) % 7) 
             * INTERVAL '1 day')
             AND 
-            "FILTERED_CAPACITY_BY_PRODUCT"."ACTIVATION_DATE_FROM" <= 
+            "FILTERED_CAPACITY_BY_PRODUCT_AND_RESIDUI"."ACTIVATION_DATE_FROM" <= 
             ((TO_DATE(CONCAT("SIMULAZIONI_MOCK"."DELIVERY_DATE", '-01'), 'YYYY-MM-DD') + INTERVAL '1 month') + ((1 - EXTRACT(DOW FROM TO_DATE(CONCAT("SIMULAZIONI_MOCK"."DELIVERY_DATE", '-01'), 'YYYY-MM-DD') + INTERVAL '1 month')::int + 7) % 7) * INTERVAL '1 day')
-        ), 
+        ),
         "JOINED_FILTERED_CAPACITY_BY_PRODUCT_AND_MOCK" AS (
         SELECT "FILTERED_CAPACITY_BY_PRODUCT_AND_SIMULAZIONE".*, 
-            "FILTERED_CAPACITY_BY_PRODUCT_MOCK"."SUM_MONTHLY_ESTIMATE_MOCK"
+            "FILTERED_CAPACITY_BY_PRODUCT_MOCK"."SUM_MONTHLY_ESTIMATE_MOCK",
+            "FILTERED_CAPACITY_BY_PRODUCT_MOCK"."SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA"
         FROM "FILTERED_CAPACITY_BY_PRODUCT_AND_SIMULAZIONE"
         LEFT JOIN "FILTERED_CAPACITY_BY_PRODUCT_MOCK"
         ON "FILTERED_CAPACITY_BY_PRODUCT_AND_SIMULAZIONE"."UNIFIED_DELIVERY_DRIVER" = "FILTERED_CAPACITY_BY_PRODUCT_MOCK"."UNIFIED_DELIVERY_DRIVER" 
@@ -513,6 +615,8 @@ class view_output_capacity_setting_mock(pg.View):
         SUM("SUM_WEEKLY_ESTIMATE") AS "SUM_WEEKLY_ESTIMATE_DEFAULT",
         SUM("SUM_MONTHLY_ESTIMATE") AS "SUM_MONTHLY_ESTIMATE_DEFAULT",
         SUM("SUM_MONTHLY_ESTIMATE_MOCK") AS "SUM_MONTHLY_ESTIMATE_MOCK",
+        SUM("SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA") AS "SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA",
+        SUM("COUNT_RESIDUI") AS "COUNT_RESIDUI",
         "REGIONE",
         "PROVINCIA",
         "COD_SIGLA_PROVINCIA",
@@ -537,8 +641,9 @@ class view_output_capacity_setting(pg.View):
     CAPACITY = models.IntegerField(null=True)
     PEAK_CAPACITY = models.IntegerField(null=True)
     PRODUCTION_CAPACITY = models.IntegerField(null=True)
-    SUM_WEEKLY_ESTIMATE = models.IntegerField(null=True)
-    SUM_MONTHLY_ESTIMATE = models.IntegerField(null=True)
+    SUM_WEEKLY_ESTIMATE_DEFAULT = models.IntegerField(null=True)
+    SUM_MONTHLY_ESTIMATE_DEFAULT = models.IntegerField(null=True)
+    COUNT_RESIDUI = models.IntegerField(null=True)
     REGIONE = models.CharField(max_length=50, null=True)
     COD_SIGLA_PROVINCIA = models.CharField(max_length=5, null=True)
     PROVINCIA = models.CharField(max_length=50, null=True)
@@ -548,68 +653,102 @@ class view_output_capacity_setting(pg.View):
 
     sql = """
     WITH "SENDERLIMIT_BY_MONTH" AS (
-            SELECT DISTINCT ON ("PA_ID","PRODUCT_TYPE", "DELIVERY_DATE","PROVINCE")
-                "DELIVERY_DATE","WEEKLY_ESTIMATE", "MONTHLY_ESTIMATE", "PA_ID", "PRODUCT_TYPE", "PROVINCE"
-            FROM public."SENDER_LIMIT"
-        ),
-        "SUM_SENDERLIMIT_BY_MONTH" AS (
-            SELECT "DELIVERY_DATE", "PRODUCT_TYPE", "PROVINCE", SUM("WEEKLY_ESTIMATE") AS "SUM_WEEKLY_ESTIMATE", SUM("MONTHLY_ESTIMATE") AS "SUM_MONTHLY_ESTIMATE"
-            FROM "SENDERLIMIT_BY_MONTH"
-            GROUP BY "DELIVERY_DATE", "PRODUCT_TYPE", "PROVINCE"
-        ),
-        "PROV_REG" AS (
-            SELECT DISTINCT ON ("COD_SIGLA_PROVINCIA") "PROVINCIA","REGIONE","COD_SIGLA_PROVINCIA"
-            FROM public."CAP_PROV_REG"
+        SELECT DISTINCT ON ("PA_ID","PRODUCT_TYPE", "DELIVERY_DATE","PROVINCE")
+            "DELIVERY_DATE","WEEKLY_ESTIMATE", "MONTHLY_ESTIMATE", "PA_ID", "PRODUCT_TYPE", "PROVINCE"
+        FROM public."SENDER_LIMIT"
     ),
-        "FILTERED_CAPACITY_BY_PRODUCT" AS (
-            SELECT
-                public."DECLARED_CAPACITY"."UNIFIED_DELIVERY_DRIVER",
-                public."DECLARED_CAPACITY"."ACTIVATION_DATE_FROM",
-                public."DECLARED_CAPACITY"."ACTIVATION_DATE_TO",
-                public."DECLARED_CAPACITY"."CAPACITY",
-                public."DECLARED_CAPACITY"."PEAK_CAPACITY",
-                public."DECLARED_CAPACITY"."PRODUCTION_CAPACITY",
-                "SUM_SENDERLIMIT_BY_MONTH"."SUM_WEEKLY_ESTIMATE",
-                "SUM_SENDERLIMIT_BY_MONTH"."SUM_MONTHLY_ESTIMATE",
-                "PROV_REG"."REGIONE",
-                "PROV_REG"."COD_SIGLA_PROVINCIA",
-                "PROV_REG"."PROVINCIA",
-                "SUM_SENDERLIMIT_BY_MONTH"."PRODUCT_TYPE",
-                public."DECLARED_CAPACITY"."PRODUCT_890",
-                public."DECLARED_CAPACITY"."PRODUCT_AR",
-                EXTRACT(MONTH FROM "SUM_SENDERLIMIT_BY_MONTH"."DELIVERY_DATE") AS "MONTH_DELIVERY"
-            FROM public."DECLARED_CAPACITY"
-            LEFT JOIN "PROV_REG"
-                ON "PROV_REG"."COD_SIGLA_PROVINCIA" = public."DECLARED_CAPACITY"."GEOKEY"
-            INNER JOIN "SUM_SENDERLIMIT_BY_MONTH"
-                ON "PROV_REG"."COD_SIGLA_PROVINCIA" = "SUM_SENDERLIMIT_BY_MONTH"."PROVINCE"
-                AND (
-        public."DECLARED_CAPACITY"."ACTIVATION_DATE_FROM" >= 
-        ("SUM_SENDERLIMIT_BY_MONTH"."DELIVERY_DATE" + ((1 - EXTRACT(DOW FROM  "SUM_SENDERLIMIT_BY_MONTH"."DELIVERY_DATE")::int + 7) % 7) * INTERVAL '1 day')
-        AND 
-        public."DECLARED_CAPACITY"."ACTIVATION_DATE_FROM" <= 
-        (("SUM_SENDERLIMIT_BY_MONTH"."DELIVERY_DATE" + INTERVAL '1 month') + ((1 - EXTRACT(DOW FROM "SUM_SENDERLIMIT_BY_MONTH"."DELIVERY_DATE" + INTERVAL '1 month')::int + 7) % 7) * INTERVAL '1 day')
-        )
-            WHERE ("SUM_SENDERLIMIT_BY_MONTH"."PRODUCT_TYPE"='890' AND public."DECLARED_CAPACITY"."PRODUCT_890"=true)
-                OR ("SUM_SENDERLIMIT_BY_MONTH"."PRODUCT_TYPE"='AR' AND public."DECLARED_CAPACITY"."PRODUCT_AR"=true)
-        )
+    "SUM_SENDERLIMIT_BY_MONTH" AS (
+        SELECT "DELIVERY_DATE", "PRODUCT_TYPE", "PROVINCE", SUM("WEEKLY_ESTIMATE") AS "SUM_WEEKLY_ESTIMATE", SUM("MONTHLY_ESTIMATE") AS "SUM_MONTHLY_ESTIMATE"
+        FROM "SENDERLIMIT_BY_MONTH"
+        GROUP BY "DELIVERY_DATE", "PRODUCT_TYPE", "PROVINCE"
+    ),
+    "PROV_REG" AS (
+        SELECT DISTINCT ON ("COD_SIGLA_PROVINCIA") "PROVINCIA","REGIONE","COD_SIGLA_PROVINCIA"
+        FROM public."CAP_PROV_REG"
+    ),
+    "FILTERED_CAPACITY_BY_PRODUCT" AS (
         SELECT
-            ROW_NUMBER() OVER () AS id,  
-            "UNIFIED_DELIVERY_DRIVER",
-            "ACTIVATION_DATE_FROM",
-            "ACTIVATION_DATE_TO",
-            "CAPACITY",
-            "PEAK_CAPACITY",
-            "PRODUCTION_CAPACITY",
-            SUM("SUM_WEEKLY_ESTIMATE") AS "SUM_WEEKLY_ESTIMATE",
-            SUM("SUM_MONTHLY_ESTIMATE") AS "SUM_MONTHLY_ESTIMATE",
-            "REGIONE",
-            "PROVINCIA",
-            "COD_SIGLA_PROVINCIA",
-            "PRODUCT_890",
-            "PRODUCT_AR",
-            "MONTH_DELIVERY"
+            public."DECLARED_CAPACITY"."UNIFIED_DELIVERY_DRIVER",
+            public."DECLARED_CAPACITY"."ACTIVATION_DATE_FROM",
+            public."DECLARED_CAPACITY"."ACTIVATION_DATE_TO",
+            public."DECLARED_CAPACITY"."CAPACITY",
+            public."DECLARED_CAPACITY"."PEAK_CAPACITY",
+            public."DECLARED_CAPACITY"."PRODUCTION_CAPACITY",
+            "SUM_SENDERLIMIT_BY_MONTH"."SUM_WEEKLY_ESTIMATE",
+            "SUM_SENDERLIMIT_BY_MONTH"."SUM_MONTHLY_ESTIMATE",
+            "PROV_REG"."REGIONE",
+            "PROV_REG"."COD_SIGLA_PROVINCIA",
+            "PROV_REG"."PROVINCIA",
+            "SUM_SENDERLIMIT_BY_MONTH"."PRODUCT_TYPE",
+            public."DECLARED_CAPACITY"."PRODUCT_890",
+            public."DECLARED_CAPACITY"."PRODUCT_AR",
+            EXTRACT(MONTH FROM "SUM_SENDERLIMIT_BY_MONTH"."DELIVERY_DATE") AS "MONTH_DELIVERY",
+        "SUM_SENDERLIMIT_BY_MONTH"."DELIVERY_DATE",
+        ((1 - EXTRACT(DOW FROM  "SUM_SENDERLIMIT_BY_MONTH"."DELIVERY_DATE")::int + 7) % 7) * INTERVAL '1 day'
+                FROM public."DECLARED_CAPACITY"
+                LEFT JOIN "PROV_REG"
+                    ON "PROV_REG"."COD_SIGLA_PROVINCIA" = public."DECLARED_CAPACITY"."GEOKEY"
+                INNER JOIN "SUM_SENDERLIMIT_BY_MONTH"
+                    ON "PROV_REG"."COD_SIGLA_PROVINCIA" = "SUM_SENDERLIMIT_BY_MONTH"."PROVINCE"
+                    AND (
+            public."DECLARED_CAPACITY"."ACTIVATION_DATE_FROM" >= 
+            ("SUM_SENDERLIMIT_BY_MONTH"."DELIVERY_DATE" + ((1 - EXTRACT(DOW FROM  "SUM_SENDERLIMIT_BY_MONTH"."DELIVERY_DATE")::int + 7) % 7) * INTERVAL '1 day')
+            AND 
+            public."DECLARED_CAPACITY"."ACTIVATION_DATE_FROM" <= 
+            (("SUM_SENDERLIMIT_BY_MONTH"."DELIVERY_DATE" + INTERVAL '1 month') + ((1 - EXTRACT(DOW FROM "SUM_SENDERLIMIT_BY_MONTH"."DELIVERY_DATE" + INTERVAL '1 month')::int + 7) % 7) * INTERVAL '1 day')
+            )
+                WHERE ("SUM_SENDERLIMIT_BY_MONTH"."PRODUCT_TYPE"='890' AND public."DECLARED_CAPACITY"."PRODUCT_890"=true)
+                    OR ("SUM_SENDERLIMIT_BY_MONTH"."PRODUCT_TYPE"='AR' AND public."DECLARED_CAPACITY"."PRODUCT_AR"=true)
+    ),
+    "FILTERED_CAPACITY_JOIN_RESIDUI" AS (
+        SELECT 
+            "FILTERED_CAPACITY_BY_PRODUCT"."UNIFIED_DELIVERY_DRIVER",
+        "FILTERED_CAPACITY_BY_PRODUCT"."ACTIVATION_DATE_FROM",
+        "FILTERED_CAPACITY_BY_PRODUCT"."ACTIVATION_DATE_TO",
+        "FILTERED_CAPACITY_BY_PRODUCT"."CAPACITY",
+        "FILTERED_CAPACITY_BY_PRODUCT"."PEAK_CAPACITY",
+        "FILTERED_CAPACITY_BY_PRODUCT"."PRODUCTION_CAPACITY",
+        "FILTERED_CAPACITY_BY_PRODUCT"."SUM_WEEKLY_ESTIMATE",
+        "FILTERED_CAPACITY_BY_PRODUCT"."SUM_MONTHLY_ESTIMATE",
+        "FILTERED_CAPACITY_BY_PRODUCT"."REGIONE",
+        "FILTERED_CAPACITY_BY_PRODUCT"."COD_SIGLA_PROVINCIA",
+        "FILTERED_CAPACITY_BY_PRODUCT"."PROVINCIA",
+        "FILTERED_CAPACITY_BY_PRODUCT"."PRODUCT_TYPE",
+        "FILTERED_CAPACITY_BY_PRODUCT"."PRODUCT_890",
+        "FILTERED_CAPACITY_BY_PRODUCT"."PRODUCT_AR",
+        "FILTERED_CAPACITY_BY_PRODUCT"."MONTH_DELIVERY",
+        public."RESIDUI_PRODUZIONE"."CONTEGGIO_REQUEST_ID" AS "COUNT_RESIDUI"
         FROM "FILTERED_CAPACITY_BY_PRODUCT"
+        LEFT JOIN "RESIDUI_PRODUZIONE"
+        ON "FILTERED_CAPACITY_BY_PRODUCT"."COD_SIGLA_PROVINCIA" = "RESIDUI_PRODUZIONE"."PROVINCE"
+        AND "RESIDUI_PRODUZIONE"."PRODUCT_TYPE"="FILTERED_CAPACITY_BY_PRODUCT"."PRODUCT_TYPE"
+        AND (
+                "FILTERED_CAPACITY_BY_PRODUCT"."ACTIVATION_DATE_FROM" >= 
+                ("RESIDUI_PRODUZIONE"."MESE_SIMULAZIONE" + ((1 - EXTRACT(DOW FROM  "RESIDUI_PRODUZIONE"."MESE_SIMULAZIONE")::int + 7) % 7) * INTERVAL '1 day')
+                AND 
+                "FILTERED_CAPACITY_BY_PRODUCT"."ACTIVATION_DATE_FROM" <= 
+                (("RESIDUI_PRODUZIONE"."MESE_SIMULAZIONE" + INTERVAL '1 month') + ((1 - EXTRACT(DOW FROM "RESIDUI_PRODUZIONE"."MESE_SIMULAZIONE" + INTERVAL '1 month')::int + 7) % 7) * INTERVAL '1 day')
+                ) AND
+                EXTRACT(MONTH FROM "RESIDUI_PRODUZIONE"."MESE_SIMULAZIONE") = "FILTERED_CAPACITY_BY_PRODUCT"."MONTH_DELIVERY"
+    )
+    SELECT
+        ROW_NUMBER() OVER () AS id,  
+        "UNIFIED_DELIVERY_DRIVER",
+        "ACTIVATION_DATE_FROM",
+        "ACTIVATION_DATE_TO",
+        "CAPACITY",
+        "PEAK_CAPACITY",
+        "PRODUCTION_CAPACITY",
+        SUM("SUM_WEEKLY_ESTIMATE") AS "SUM_WEEKLY_ESTIMATE_DEFAULT",
+        SUM("SUM_MONTHLY_ESTIMATE") AS "SUM_MONTHLY_ESTIMATE_DEFAULT",
+        MAX("COUNT_RESIDUI") AS "COUNT_RESIDUI",
+        "REGIONE",
+        "PROVINCIA",
+        "COD_SIGLA_PROVINCIA",
+        "PRODUCT_890",
+        "PRODUCT_AR",
+        "MONTH_DELIVERY"
+        FROM "FILTERED_CAPACITY_JOIN_RESIDUI"
         GROUP BY "UNIFIED_DELIVERY_DRIVER","COD_SIGLA_PROVINCIA","MONTH_DELIVERY","ACTIVATION_DATE_FROM","ACTIVATION_DATE_TO","CAPACITY","PEAK_CAPACITY","PRODUCTION_CAPACITY","REGIONE","PROVINCIA","PRODUCT_890","PRODUCT_AR"
     """
 
@@ -630,7 +769,10 @@ class view_output_modified_capacity_setting(pg.View):
     PEAK_CAPACITY = models.IntegerField(null=True) # contiene la capacità reale di picco
     PRODUCTION_CAPACITY = models.IntegerField(null=True)
     SUM_WEEKLY_ESTIMATE = models.IntegerField(null=True)
-    SUM_MONTHLY_ESTIMATE = models.IntegerField(null=True)
+    SUM_MONTHLY_ESTIMATE_DEFAULT = models.IntegerField(null=True)
+    SUM_MONTHLY_ESTIMATE_MOCK = models.IntegerField(null=True)
+    SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA = models.IntegerField(null=True)
+    COUNT_RESIDUI = models.IntegerField(null=True)
     REGIONE = models.CharField(max_length=50, null=True)
     COD_SIGLA_PROVINCIA = models.CharField(max_length=5, null=True)
     PROVINCIA = models.CharField(max_length=50, null=True)
@@ -640,7 +782,7 @@ class view_output_modified_capacity_setting(pg.View):
     SIMULAZIONE_ID = models.IntegerField(null=True)
 
     sql = """
-        WITH "OUTPUT_DEFAULT" AS (
+          WITH "OUTPUT_DEFAULT" AS (
         SELECT
         ROW_NUMBER() OVER () AS id,
         public."CAPACITA_SIMULATE"."UNIFIED_DELIVERY_DRIVER",         
@@ -661,7 +803,10 @@ class view_output_modified_capacity_setting(pg.View):
         WHEN public."CAPACITA_SIMULATE"."ACTIVATION_DATE_FROM"::date = public."output_capacity_setting"."ACTIVATION_DATE_FROM"::date THEN public."CAPACITA_SIMULATE"."SUM_WEEKLY_ESTIMATE"
         ELSE 0
         END AS "SUM_WEEKLY_ESTIMATE",
-        public."output_capacity_setting"."SUM_MONTHLY_ESTIMATE", 
+        public."output_capacity_setting"."SUM_MONTHLY_ESTIMATE_DEFAULT", 
+        0 AS "SUM_MONTHLY_ESTIMATE_MOCK",
+        0 AS "SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA",
+        public."output_capacity_setting"."COUNT_RESIDUI", 
         public."CAPACITA_SIMULATE"."REGIONE", 
         public."CAPACITA_SIMULATE"."COD_SIGLA_PROVINCIA",
         public."output_capacity_setting"."PROVINCIA",
@@ -680,7 +825,7 @@ class view_output_modified_capacity_setting(pg.View):
         AND public."CAPACITA_SIMULATE"."COD_SIGLA_PROVINCIA" = public."output_capacity_setting"."COD_SIGLA_PROVINCIA"
         AND public."CAPACITA_SIMULATE"."PRODUCT_890" = public."output_capacity_setting"."PRODUCT_890"
         AND public."CAPACITA_SIMULATE"."PRODUCT_AR" = public."output_capacity_setting"."PRODUCT_AR"
-        AND public."CAPACITA_SIMULATE"."SUM_MONTHLY_ESTIMATE" = public."output_capacity_setting"."SUM_MONTHLY_ESTIMATE"
+        AND public."CAPACITA_SIMULATE"."SUM_MONTHLY_ESTIMATE" = (public."output_capacity_setting"."SUM_MONTHLY_ESTIMATE_DEFAULT" + COALESCE(public."output_capacity_setting"."COUNT_RESIDUI", 0) )
         AND EXTRACT(MONTH FROM CAST(CONCAT("MESE_SIMULAZIONE",'-01') AS DATE)) = public."output_capacity_setting"."MONTH_DELIVERY"
         WHERE (
             public."SIMULAZIONE"."PIANIFICAZIONE_POSTALIZZAZIONI" = 'Utilizza le commesse di default' 
@@ -708,7 +853,10 @@ class view_output_modified_capacity_setting(pg.View):
         WHEN public."CAPACITA_SIMULATE"."ACTIVATION_DATE_FROM"::date = public."output_capacity_setting_mock"."ACTIVATION_DATE_FROM"::date THEN public."CAPACITA_SIMULATE"."SUM_WEEKLY_ESTIMATE"
         ELSE 0
         END AS "SUM_WEEKLY_ESTIMATE",
-        public."CAPACITA_SIMULATE"."SUM_MONTHLY_ESTIMATE", 
+        public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_DEFAULT",
+        public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_MOCK",
+        public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA",
+        public."output_capacity_setting_mock"."COUNT_RESIDUI", 
         public."CAPACITA_SIMULATE"."REGIONE", 
         public."CAPACITA_SIMULATE"."COD_SIGLA_PROVINCIA",
         public."output_capacity_setting_mock"."PROVINCIA",
@@ -727,12 +875,14 @@ class view_output_modified_capacity_setting(pg.View):
         AND public."CAPACITA_SIMULATE"."COD_SIGLA_PROVINCIA" = public."output_capacity_setting_mock"."COD_SIGLA_PROVINCIA"
         AND public."CAPACITA_SIMULATE"."PRODUCT_890" = public."output_capacity_setting_mock"."PRODUCT_890"
         AND public."CAPACITA_SIMULATE"."PRODUCT_AR" = public."output_capacity_setting_mock"."PRODUCT_AR"
-        AND public."CAPACITA_SIMULATE"."SUM_MONTHLY_ESTIMATE" = (public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_MOCK" + public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_DEFAULT")
+        AND public."CAPACITA_SIMULATE"."SUM_MONTHLY_ESTIMATE" = 
+            (COALESCE(public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_MOCK", 0) + COALESCE(public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA", 0) 
+            + COALESCE(public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_DEFAULT", 0) + COALESCE(public."output_capacity_setting_mock"."COUNT_RESIDUI", 0))
         AND EXTRACT(MONTH FROM CAST(CONCAT("MESE_SIMULAZIONE",'-01') AS DATE)) = public."output_capacity_setting_mock"."MONTH_DELIVERY"
         WHERE (
             public."SIMULAZIONE"."PIANIFICAZIONE_POSTALIZZAZIONI" != 'Utilizza le commesse di default' 
             OR public."SIMULAZIONE"."POSTALIZZAZIONI_FUORI_COMMESSA" = TRUE
-        )
+        ) 
         )
         SELECT * 
         FROM "OUTPUT_DEFAULT"
