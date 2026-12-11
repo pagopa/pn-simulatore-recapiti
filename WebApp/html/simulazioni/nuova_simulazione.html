@@ -876,11 +876,11 @@
                         var post_monthly_estimate_fuori_commessa = resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['post_monthly_estimate_fuori_commessa'];
                         var post_monthly_estimate_totale = parseInt(post_monthly_estimate_default);
                         var info_post_monthly_estimate = `DEFAULT: ${post_monthly_estimate_default}`;
-                        if (post_monthly_estimate_mock != null) {
+                        if (post_monthly_estimate_mock != null && post_monthly_estimate_mock != 0) {
                             post_monthly_estimate_totale += parseInt(post_monthly_estimate_mock);
                             info_post_monthly_estimate += `\nMOCK: ${post_monthly_estimate_mock}`;
                         }
-                        if (post_monthly_estimate_fuori_commessa != null) {
+                        if (post_monthly_estimate_fuori_commessa != null && post_monthly_estimate_fuori_commessa != 0) {
                             post_monthly_estimate_totale += parseInt(post_monthly_estimate_fuori_commessa);
                             info_post_monthly_estimate += `\nFUORI_COMMESSA: ${post_monthly_estimate_fuori_commessa}`;
                         }
@@ -924,19 +924,20 @@
                             var post_weekly_estimate_fuori_commessa = singola_capacity.post_weekly_estimate_fuori_commessa;
                             var count_residui = singola_capacity.count_residui;
                             var post_weekly_estimate_totale = parseInt(singola_capacity.post_weekly_estimate_default);
-                            var info_post_weekly_estimate = `DEFAULT: ${singola_capacity.post_weekly_estimate_default}`;
-                            if (post_weekly_estimate_mock != null) {
+                            var info_post_weekly_estimate = `&nbsp;&nbsp;<span><i class="fa-solid fa-circle-info" data-bs-toggle="tooltip" data-bs-placement="top" title="DEFAULT: ${singola_capacity.post_weekly_estimate_default}`;
+                            if (post_weekly_estimate_mock != null && post_weekly_estimate_mock != 0) {
                                 post_weekly_estimate_totale += parseInt(post_weekly_estimate_mock);
                                 info_post_weekly_estimate += `\nMOCK: ${post_weekly_estimate_mock}`;
                             }
-                            if (post_weekly_estimate_fuori_commessa != null) {
+                            if (post_weekly_estimate_fuori_commessa != null && post_weekly_estimate_fuori_commessa != 0) {
                                 post_weekly_estimate_totale += parseInt(post_weekly_estimate_fuori_commessa);
                                 info_post_weekly_estimate += `\nFUORI_COMMESSA: ${post_weekly_estimate_fuori_commessa}`;
                             }
-                            if (count_residui != null && counter_livello_3 == 0) { // i residui vanno aggiunti solo sulla prima settimana
+                            if (count_residui != null && counter_livello_3 == 0 && count_residui != 0) { // i residui vanno aggiunti solo sulla prima settimana
                                 post_weekly_estimate_totale += parseInt(count_residui);
                                 info_post_weekly_estimate += `\nRESIDUI: ${count_residui}`;
                             }
+                            info_post_weekly_estimate += `"></i></span>`;
                             if (nuova_simulazione){
                                 capacita_bau_originale = singola_capacity.capacity;
                             }
@@ -975,6 +976,7 @@
                                 capacita_bau_originale = capacita_bau_precedente;
                                 capacita_reale = capacita_reale_precedente;
                                 class_riga_aggiunta = 'class="riga-aggiunta"'
+                                info_post_weekly_estimate = '';
                             }
                             else{
                                 if (resp.tipo_capacita_selezionata == 'Picco'){
@@ -996,7 +998,7 @@
                                                         <td>${singola_capacity.regione}</td>
                                                         <td>${singola_capacity.cod_sigla_provincia}</td>
                                                         <td>${singola_capacity.product}</td>
-                                                        <td>${post_weekly_estimate_totale}&nbsp;&nbsp;<span><i class="fa-solid fa-circle-info" data-bs-toggle="tooltip" data-bs-placement="top" title="${info_post_weekly_estimate}"></i></span></td>
+                                                        <td>${post_weekly_estimate_totale}${info_post_weekly_estimate}</td>
                                                         <td>${moment(singola_capacity.activation_date_from).format('DD/MM/YYYY')}</td>
                                                         <td>${moment(singola_capacity.activation_date_to).format('DD/MM/YYYY')}</td>
                                                         <td><input class="form-control text-center input_capacita" autocomplete="off" type="text" inputmode="numeric" step="1" maxlength="8" value="${capacity}" onkeydown="return (event.keyCode!=13);" oninput="this.value = this.value.replace(/[^0-9]/g, '')" onblur="controllo_valore_minimo(this)"><label class="m-0 p-0" style="font-size:12px">Capacità di riferimento: <span class="input_capacita_reale">${capacita_reale}</span></label></td>

@@ -803,10 +803,10 @@ class view_output_modified_capacity_setting(pg.View):
         WHEN public."CAPACITA_SIMULATE"."ACTIVATION_DATE_FROM"::date = public."output_capacity_setting"."ACTIVATION_DATE_FROM"::date THEN public."CAPACITA_SIMULATE"."SUM_WEEKLY_ESTIMATE"
         ELSE 0
         END AS "SUM_WEEKLY_ESTIMATE",
-        public."output_capacity_setting"."SUM_MONTHLY_ESTIMATE_DEFAULT", 
+        COALESCE(public."output_capacity_setting"."SUM_MONTHLY_ESTIMATE_DEFAULT", 0) AS "SUM_MONTHLY_ESTIMATE_DEFAULT",
         0 AS "SUM_MONTHLY_ESTIMATE_MOCK",
         0 AS "SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA",
-        public."output_capacity_setting"."COUNT_RESIDUI", 
+        COALESCE(public."output_capacity_setting"."COUNT_RESIDUI", 0) AS "COUNT_RESIDUI",
         public."CAPACITA_SIMULATE"."REGIONE", 
         public."CAPACITA_SIMULATE"."COD_SIGLA_PROVINCIA",
         public."output_capacity_setting"."PROVINCIA",
@@ -853,10 +853,10 @@ class view_output_modified_capacity_setting(pg.View):
         WHEN public."CAPACITA_SIMULATE"."ACTIVATION_DATE_FROM"::date = public."output_capacity_setting_mock"."ACTIVATION_DATE_FROM"::date THEN public."CAPACITA_SIMULATE"."SUM_WEEKLY_ESTIMATE"
         ELSE 0
         END AS "SUM_WEEKLY_ESTIMATE",
-        public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_DEFAULT",
-        public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_MOCK",
-        public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA",
-        public."output_capacity_setting_mock"."COUNT_RESIDUI", 
+        COALESCE(public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_DEFAULT", 0) AS "SUM_MONTHLY_ESTIMATE_DEFAULT",
+        COALESCE(public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_MOCK", 0) AS "SUM_MONTHLY_ESTIMATE_MOCK",
+        COALESCE(public."output_capacity_setting_mock"."SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA", 0) AS "SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA",
+        COALESCE(public."output_capacity_setting_mock"."COUNT_RESIDUI", 0) AS "COUNT_RESIDUI",
         public."CAPACITA_SIMULATE"."REGIONE", 
         public."CAPACITA_SIMULATE"."COD_SIGLA_PROVINCIA",
         public."output_capacity_setting_mock"."PROVINCIA",

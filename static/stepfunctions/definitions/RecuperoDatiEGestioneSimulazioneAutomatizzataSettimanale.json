@@ -48,7 +48,7 @@
                     "Choices": [
                       {
                         "Next": "DECLARED CAPACITY",
-                        "Variable": "$.run_declared_capacity",
+                        "Variable": "$$.Execution.Input.run_declared_capacity",
                         "NumericEquals": 1
                       }
                     ],
@@ -104,12 +104,12 @@
                     "Choices": [
                       {
                         "Next": "SENDER LIMIT",
-                        "Variable": "$.run_sender_limit",
+                        "Variable": "$$.Execution.Input.run_sender_limit",
                         "NumericEquals": 1
                       },
                       {
                         "Next": "CREATE CSV POSTALIZZAZIONI",
-                        "Variable": "$.run_create_csv_postalizzazioni_without_sender_limit",
+                        "Variable": "$$.Execution.Input.run_create_csv_postalizzazioni_without_sender_limit",
                         "NumericEquals": 1
                       }
                     ],
@@ -156,7 +156,7 @@
                     "Choices": [
                       {
                         "Next": "CREATE CSV POSTALIZZAZIONI",
-                        "Variable": "$.run_create_csv_postalizzazioni_after_sender_limit",
+                        "Variable": "$$.Execution.Input.run_create_csv_postalizzazioni_after_sender_limit",
                         "NumericEquals": 1
                       }
                     ],
@@ -195,7 +195,7 @@
                     "Choices": [
                       {
                         "Next": "RECUPERO RESIDUI",
-                        "Variable": "$.run_recupero_residui",
+                        "Variable": "$$.Execution.Input.run_recupero_residui",
                         "NumericEquals": 1
                       }
                     ],
