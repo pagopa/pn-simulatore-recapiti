@@ -146,8 +146,6 @@ def salva_simulazione(request):
             inserimento_nuove_capacita_db(tipo_capacita_da_modificare,capacita_json,last_update_timestamp,id_simulazione_salvata)
         # aggiunta prodotti RS nella tabella CAPACITA_SIMULATE recuperandoli dalla tabella DECLARED_CAPACITY
         gestione_prodotti_rs(mese_da_simulare,tipo_capacita_da_modificare,last_update_timestamp,id_simulazione_salvata)
-        
-        
     # gestiamo il redirect dopo aver salvato la simulazione
     if request.POST['stato'] == 'Bozza':
         return redirect("bozze")
@@ -215,7 +213,7 @@ def ajax_recupero_capacita(request):
                 lista_capacita_grezze = list(view_output_capacity_setting.objects.filter(MONTH_DELIVERY=mese).filter(Q(ACTIVATION_DATE_FROM__year=mese_da_simulare.split('-')[0], ACTIVATION_DATE_FROM__month=mese_da_simulare.split('-')[1]) | Q(ACTIVATION_DATE_FROM__year=primo_lunedi_mese_successivo.split('-')[0], ACTIVATION_DATE_FROM__month=primo_lunedi_mese_successivo.split('-')[1], ACTIVATION_DATE_FROM__day=primo_lunedi_mese_successivo.split('-')[2])).order_by('UNIFIED_DELIVERY_DRIVER','REGIONE','PROVINCIA','ACTIVATION_DATE_FROM').values())
             else:
                 vista_sorgente = 'view_output_capacity_setting_mock'
-                lista_capacita_grezze = list(view_output_capacity_setting_mock.objects.filter(SIMULAZIONE_ID = id_simulazione).filter(MONTH_DELIVERY=mese).order_by('UNIFIED_DELIVERY_DRIVER','REGIONE','PROVINCIA','ACTIVATION_DATE_FROM').annotate(SUM_MONTHLY_ESTIMATE=Sum(F('SUM_MONTHLY_ESTIMATE_DEFAULT')+Coalesce(F('SUM_MONTHLY_ESTIMATE_MOCK'),0))).values()) # Coalesce mette 0 se ci sono nulli su SUM_MONTHLY_ESTIMATE_MOCK 
+                lista_capacita_grezze = list(view_output_capacity_setting_mock.objects.filter(SIMULAZIONE_ID = id_simulazione).filter(MONTH_DELIVERY=mese).order_by('UNIFIED_DELIVERY_DRIVER','REGIONE','PROVINCIA','ACTIVATION_DATE_FROM').values())
             nuova_simulazione = True
         else:
             # RECUPERIAMO LE CAPACITÀ DA UNA SIMULAZIONE ESISTENTE (per modifica simulazione, modifica bozza o new_from_old). Nota: escludiamo gli ACTIVATION_DATE_TO nulli inseriti nella prima fase di creazione della simulazione per capacità con ACTIVATION_DATE_TO NULL. Escludiamo anche PRODUCT_890 e PRODUCT_AR nulli perché riguardano le capacità recuperate a valle del run e capita nel caso di new_simulazione_from_old
@@ -223,7 +221,7 @@ def ajax_recupero_capacita(request):
                 # caso new_from_old
                 id_simulazione = id_old_simulazione
             vista_sorgente = 'view_output_modified_capacity_setting'
-            lista_capacita_grezze = list(view_output_modified_capacity_setting.objects.filter(SIMULAZIONE_ID = id_simulazione).exclude(ACTIVATION_DATE_TO__isnull=True).exclude(PRODUCT_890__isnull=True).exclude(PRODUCT_AR__isnull=True).order_by('UNIFIED_DELIVERY_DRIVER','REGIONE','PROVINCIA','ACTIVATION_DATE_FROM').values())
+            lista_capacita_grezze = list(view_output_modified_capacity_setting.objects.filter(SIMULAZIONE_ID = id_simulazione).exclude(ACTIVATION_DATE_TO__isnull=True).exclude(PRODUCT_890__isnull=True).exclude(PRODUCT_AR__isnull=True).exclude(SUM_MONTHLY_ESTIMATE_DEFAULT__isnull=True).order_by('UNIFIED_DELIVERY_DRIVER','REGIONE','PROVINCIA','ACTIVATION_DATE_FROM').values())
             nuova_simulazione = False
         lista_output_capacity_setting = {}
         for item in lista_capacita_grezze:
@@ -247,34 +245,23 @@ def ajax_recupero_capacita(request):
                 post_monthly_estimate_default = item['SUM_MONTHLY_ESTIMATE_DEFAULT']
                 post_monthly_estimate_mock = None
                 post_monthly_estimate_fuori_commessa = None
-                
             elif vista_sorgente=='view_output_capacity_setting_mock':
                 post_monthly_estimate_default = item['SUM_MONTHLY_ESTIMATE_DEFAULT']
                 post_monthly_estimate_mock = item['SUM_MONTHLY_ESTIMATE_MOCK']
                 post_monthly_estimate_fuori_commessa = item['SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA']
-                count_residui = item['COUNT_RESIDUI']
             elif vista_sorgente=='view_output_modified_capacity_setting':
                 post_monthly_estimate_default = item['SUM_MONTHLY_ESTIMATE_DEFAULT']
                 post_monthly_estimate_mock = item['SUM_MONTHLY_ESTIMATE_MOCK']
                 post_monthly_estimate_fuori_commessa = item['SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA']
-                count_residui = item['COUNT_RESIDUI']
             count_residui = item['COUNT_RESIDUI']
             production_capacity = item['PRODUCTION_CAPACITY'] if item['PRODUCTION_CAPACITY'] != None else 0
             peak_capacity = item['PEAK_CAPACITY']
             if nuova_simulazione:
                 capacity = item['CAPACITY']
                 original_capacity = capacity
-                # qui è solo fittizia, la andremo a calcolare successivamente per le nuove simulazioni
-                post_weekly_estimate = None
             else:
                 original_capacity = item['CAPACITY']
                 capacity = item['MODIFIED_CAPACITY']
-                if vista_sorgente=='view_output_capacity_setting':
-                    post_weekly_estimate = item['SUM_WEEKLY_ESTIMATE_DEFAULT']
-                elif vista_sorgente=='view_output_capacity_setting_mock':
-                    post_weekly_estimate = item['SUM_WEEKLY_ESTIMATE_DEFAULT']
-                elif vista_sorgente=='view_output_modified_capacity_setting':
-                    post_weekly_estimate = item['SUM_WEEKLY_ESTIMATE']
             activation_date_from = item['ACTIVATION_DATE_FROM']
             # se il primo lunedì del mese è il giorno 1 non la consideriamo come prima settimana. Questa cosa va fatta solamente per la prima settimana del mese corrente e non la prima del mese successivo
             if activation_date_from.day == 1 and activation_date_from.month == mese:
@@ -288,7 +275,6 @@ def ajax_recupero_capacita(request):
                     'post_monthly_estimate_default': post_monthly_estimate_default,
                     'post_monthly_estimate_mock': post_monthly_estimate_mock,
                     'post_monthly_estimate_fuori_commessa': post_monthly_estimate_fuori_commessa,
-                    'post_weekly_estimate': post_weekly_estimate,
                     'count_residui': count_residui,
                     'product': product,
                     'activation_date_from': activation_date_from,
@@ -302,11 +288,24 @@ def ajax_recupero_capacita(request):
         # per ogni tipo di estimate (default, mock, fuori_commessa), calcoliamo il numero di postalizzazioni settimanali (post_weekly_estimate) come post_monthly_estimate distribuita sul numero di settimane per ogni recapitista-regione-provincia-prodotto. Quindi postalizzazioni mensili diviso il numero di settimane nel mese
         for recapitista,dizionario_reg_prov_prod in lista_output_capacity_setting.items():
             for righe_tabella in dizionario_reg_prov_prod.values():
+                # calcoliamo quante settimane ci sono nel mese escludendo le righe aggiunte nel caso di modifica simulazione o new_from_old
+                numero_settimane_nel_mese = 0
                 for singola_riga in righe_tabella:
-                    if nuova_simulazione:
-                        singola_riga['post_weekly_estimate_default'] = int(round(singola_riga['post_monthly_estimate_default'] / len(righe_tabella), 0))
-                        singola_riga['post_weekly_estimate_mock'] = int(round(singola_riga['post_monthly_estimate_mock'] / len(righe_tabella), 0)) if singola_riga['post_monthly_estimate_mock'] != None else None
-                        singola_riga['post_weekly_estimate_fuori_commessa'] = int(round(singola_riga['post_monthly_estimate_fuori_commessa'] / len(righe_tabella), 0)) if singola_riga['post_monthly_estimate_fuori_commessa'] != None else None
+                    if singola_riga['post_monthly_estimate_default'] != 0:
+                        numero_settimane_nel_mese += 1
+                for singola_riga in righe_tabella:
+                    if singola_riga['post_monthly_estimate_default'] and singola_riga['post_monthly_estimate_default']!=0:
+                        singola_riga['post_weekly_estimate_default'] = int(round(singola_riga['post_monthly_estimate_default'] / numero_settimane_nel_mese, 0))
+                    else:
+                        singola_riga['post_weekly_estimate_default'] = 0
+                    if singola_riga['post_monthly_estimate_mock'] and singola_riga['post_monthly_estimate_mock']!=0:
+                        singola_riga['post_weekly_estimate_mock'] = int(round(singola_riga['post_monthly_estimate_mock'] / numero_settimane_nel_mese, 0)) if singola_riga['post_monthly_estimate_mock'] != None else None
+                    else:
+                        singola_riga['post_weekly_estimate_mock'] = None
+                    if singola_riga['post_monthly_estimate_fuori_commessa'] and singola_riga['post_monthly_estimate_fuori_commessa']!=0:
+                        singola_riga['post_weekly_estimate_fuori_commessa'] = int(round(singola_riga['post_monthly_estimate_fuori_commessa'] / numero_settimane_nel_mese, 0)) if singola_riga['post_monthly_estimate_fuori_commessa'] != None else None
+                    else:
+                        singola_riga['post_weekly_estimate_fuori_commessa'] = None
     return JsonResponse({'nuova_simulazione':nuova_simulazione, 'lista_output_capacity_setting': lista_output_capacity_setting, 'tipo_capacita_selezionata': tipo_capacita_selezionata})
 
 
