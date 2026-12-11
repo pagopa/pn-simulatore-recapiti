@@ -292,7 +292,7 @@ def lambda_handler(event, context):
         rimozione_capacity(cur, conn, id_simulazione)
         merge_capacita_simulate_delta(cur, conn)
     else:
-        raise Exception('Parametro tipo_simulazione non valorizzato')
+        raise Exception('Parametro tipo_simulazione non conforme')
 
     # chiusura connessione
     cur.close()

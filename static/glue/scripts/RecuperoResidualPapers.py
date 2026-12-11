@@ -69,14 +69,13 @@ def upload_chunk_su_s3(prefix_s3, key, index, header, chunk):
     )
     
 
-def recupero_residui(deliveryDate,prefix_s3,mese_recupero_dati_string):
+def recupero_residui(deliveryDate,prefix_s3):
     """
     Funzione che recupera i residui attraverso la lambda 'GET_RESIDUAL_PAPERS', salva il/i csv dei residui su s3 (split se vi sono più di 10k righe) e ritorna la lista del/dei csv caricato/i su s3
 
     Args:
         deliveryDate (string): indica la settimana per il recupero dei residui, nel formato 'yyyy-MM-dd'
         prefix_s3 (string): prefisso del bucket fino alla cartella dove andremo a depositare la cartella che conterrà il csv dei residui
-        mese_recupero_dati_string (string): data della prima settimana di simulazione, nel formato yyyy-MM-dd
     
     Returns:
         list: lista contenente un dizionario per ogni file csv dei residui che dovrà essere importato nella settimana target di simulazione
@@ -86,10 +85,18 @@ def recupero_residui(deliveryDate,prefix_s3,mese_recupero_dati_string):
     # chiamiamo la GET_RESIDUAL_PAPERS dando in input la deliveryDate
     config = Config(read_timeout=900) # allungato a 15 minuti
     lambda_delayer = boto3.client('lambda',config=config)
+    # AMBIENTE DI DEV
+    payload_lambda={
+        "operationType": "GET_RESIDUAL_PAPERS",
+        "parameters": ["pn_delayer_paper_delivery_mock_json_view", "2026-10-26", "2026-11-20"]
+    }
+    # AMBIENTE DI PROD
+    '''
     payload_lambda={
         "operationType": "GET_RESIDUAL_PAPERS",
         "parameters": ["pn_delayer_paper_delivery_json_view", deliveryDate]
     }
+    '''
     # gestione risposta GET_RESIDUAL_PAPERS
     response_lambda=lambda_delayer.invoke(FunctionName='pn-testDelayerLambda',Payload=json.dumps(payload_lambda))
     read_response = response_lambda['Payload'].read()
@@ -142,7 +149,7 @@ def recupero_residui(deliveryDate,prefix_s3,mese_recupero_dati_string):
     output_dict['contatore']=count_csv
     output_dict['dataframe']=df_residui
 
-    return count_csv
+    return output_dict
 
 
 # Mese recupero dati
@@ -221,7 +228,7 @@ if delivery_date_residui:
     bucket.objects.filter(Prefix=prefix_s3+'/').delete()
     
     
-    df_residui_tot = recupero_residui(str(delivery_date_residui),prefix_s3,mese_recupero_dati_string)['dataframe']
+    df_residui_tot = recupero_residui(str(delivery_date_residui),prefix_s3)['dataframe']
     if df_residui_tot.count() > 0:
         print("Per questa delivery_date ci sono residui!")
         

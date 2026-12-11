@@ -64,7 +64,7 @@ def lambda_handler(event, context):
     elif event["tipo_simulazione"] == 'Manuale':
         nome_tabella_capacity = os.environ['TABLE_DRIVER_CAPACITIES_MOCK']
     else:
-        raise Exception('Parametro tipo_simulazione non valorizzato')
+        raise Exception('Parametro tipo_simulazione non conforme')
 
     # RUN_ALGORITHM
     statusCode = run_algorithm_with_lambda(settimana_da_processare, nome_tabella_capacity)

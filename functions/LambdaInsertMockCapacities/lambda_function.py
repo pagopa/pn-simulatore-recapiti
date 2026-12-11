@@ -418,4 +418,4 @@ def lambda_handler(event, context):
         return {'statusCode': 200, 'lista_file_csv_caricati': lista_file_csv_caricati, 'errori_presenti':0}
 
     else:
-        raise Exception('tipo_simulazione non conforme')
+        raise Exception('Parametro tipo_simulazione non conforme')

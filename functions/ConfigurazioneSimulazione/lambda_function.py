@@ -76,11 +76,12 @@ def lambda_handler(event, context):
     cur = conn.cursor()
     if event['tipo_simulazione'] == 'Automatizzata':
         settimana_simulazione = event["mese_simulazione"][:7] # mese_simulazione è del formato yyyy-MM-dd ma a noi interessa solamente yyyy-MM
+        flag_recupero_residui = True if int(event["gestione_residui_simulazione"]) == 1 else False
         # query
         cur.execute(    
         f'''
-        INSERT INTO public."SIMULAZIONE" ("NOME","DESCRIZIONE","STATO","START_TIMESTAMP","MESE_SIMULAZIONE","TIPO_CAPACITA","TIPO_SIMULAZIONE") 
-        VALUES ('Automatizzata {settimana_simulazione}','Pianificazione settimanale automatizzata {settimana_simulazione}','In lavorazione','{start_timestamp_simulazione}','{settimana_simulazione}','Produzione','Automatizzata') 
+        INSERT INTO public."SIMULAZIONE" ("NOME","DESCRIZIONE","STATO","START_TIMESTAMP","MESE_SIMULAZIONE","TIPO_CAPACITA","TIPO_SIMULAZIONE","FLAG_RESIDUI") 
+        VALUES ('Automatizzata {settimana_simulazione}','Pianificazione settimanale automatizzata {settimana_simulazione}','In lavorazione','{start_timestamp_simulazione}','{settimana_simulazione}','Produzione','Automatizzata',{flag_recupero_residui}) 
         RETURNING "ID";
         '''
         )
@@ -110,7 +111,7 @@ def lambda_handler(event, context):
         conn.commit()
 
     else:
-        raise Exception('tipo_simulazione non conforme')
+        raise Exception('Parametro tipo_simulazione non conforme')
 
     # chiusura connessione
     cur.close()

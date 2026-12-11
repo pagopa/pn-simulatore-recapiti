@@ -113,77 +113,7 @@ def upload_chunk_su_s3(prefix_s3, id_simulazione, key, index, header, chunk):
     return s3_file_key
 
 
-def recupero_residui(deliveryDate,prefix_s3,id_simulazione,prima_settimana_simulazione_string,pianificazione_postalizzazioni):
-    """
-    Funzione che recupera i residui attraverso la lambda 'GET_RESIDUAL_PAPERS', salva il/i csv dei residui su s3 (split se vi sono più di 10k righe) e ritorna la lista del/dei csv caricato/i su s3
-
-    Args:
-        deliveryDate (string): indica la settimana per il recupero dei residui, nel formato 'yyyy-MM-dd'
-        prefix_s3 (string): prefisso del bucket fino alla cartella dove andremo a depositare la cartella che conterrà il csv dei residui
-        id_simulazione (string): identificativo univoco della simulazione sul db
-        prima_settimana_simulazione_string (string): data della prima settimana di simulazione, nel formato yyyy-MM-dd
-        pianificazione_postalizzazioni (string): scelta dell'utente che, tramite la webapp, ha selezionato il tipo di pianificazione_postalizzazioni (valore di default '-' in caso di automatizzata)
-    
-    Returns:
-        list: lista contenente un dizionario per ogni file csv dei residui che dovrà essere importato nella settimana target di simulazione
-    """
-    # inizializzazione urllib3
-    http = urllib3.PoolManager()
-    # chiamiamo la GET_RESIDUAL_PAPERS dando in input la deliveryDate
-    config = Config(read_timeout=900) # allungato a 15 minuti
-    lambda_delayer = boto3.client('lambda',config=config)
-    payload_lambda={
-        "operationType": "GET_RESIDUAL_PAPERS",
-        "parameters": ["pn_delayer_paper_delivery_json_view", deliveryDate]
-    }
-    # gestione risposta GET_RESIDUAL_PAPERS
-    response_lambda=lambda_delayer.invoke(FunctionName='pn-testDelayerLambda',Payload=json.dumps(payload_lambda))
-    read_response = response_lambda['Payload'].read()
-    string_response = read_response.decode('utf-8')
-    response_dict = json.loads(string_response)
-    if response_dict['statusCode'] != 200:
-        raise Exception(f"Errore durante la GET_RESIDUAL_PAPERS: {response_dict}")
-    downloadUrl = json.loads(response_dict['body'])['downloadUrl']
-    key = json.loads(response_dict['body'])['key'].split('/')[-1][:-4]
-    # download file dal presigned url
-    response = http.request('GET', downloadUrl, preload_content=False)
-    # check stato risposta
-    if response.status != 200:
-        raise Exception(f"Errore durante il download dei residui, statusCode: {response.status}")
-    # il numero massimo di righe per ogni file csv è 10000, ma per essere sicuri mettiamo impostiamo il numero massimo a 9900
-    max_rows = 9900
-    lista_csv_da_importare = []
-    # decodifica in streaming, senza portarsi tutto il file in memoria
-    reader = csv.reader(codecs.iterdecode(response, 'utf-8'), delimiter=';')
-    # controlliamo che il csv non sia vuoto
-    try:
-        # recuperiamo l'header
-        header = next(reader)
-    except StopIteration:
-        # il csv è completamente vuoto ed è senza header
-        header = None
-    if header is not None:
-        index = 0
-        chunk = []
-        for row in reader:
-            # ad ogni iterazione prendiamo un chunk da 9900 righe e carichiamo il csv su s3
-            chunk.append(row)
-            if len(chunk) >= max_rows:
-                s3_file_key = upload_chunk_su_s3(prefix_s3, id_simulazione, key, index, header, chunk)
-                lista_csv_da_importare.append({'settimana_import': prima_settimana_simulazione_string, 's3_file_key': s3_file_key, 'id_simulazione':id_simulazione, 'pianificazione_postalizzazioni':pianificazione_postalizzazioni})
-                chunk = []
-                index += 1
-        # ultimo chunk
-        if chunk:
-            s3_file_key = upload_chunk_su_s3(prefix_s3, id_simulazione, key, index, header, chunk)
-            lista_csv_da_importare.append({'settimana_import': prima_settimana_simulazione_string, 's3_file_key': s3_file_key, 'id_simulazione':id_simulazione, 'pianificazione_postalizzazioni':pianificazione_postalizzazioni})                            
-    # chiudiamo la connessione
-    response.release_conn()
-
-    return lista_csv_da_importare
-
-
-def gestione_residui(prefix_s3,id_simulazione,prima_settimana_simulazione_string, start_timestamp_simulazione, pianificazione_postalizzazioni):
+def gestione_residui(prefix_s3,id_simulazione,prima_settimana_simulazione_string, start_timestamp_simulazione, pianificazione_postalizzazioni, flag_recupero_residui, s3_client, source_bucket):
     """
     Funzione che gestisce la logica dei residui e ritorna la lista dei file da importare nella prima settimana di run
 
@@ -192,65 +122,74 @@ def gestione_residui(prefix_s3,id_simulazione,prima_settimana_simulazione_string
         id_simulazione (string): identificativo univoco della simulazione sul db
         prima_settimana_simulazione_string (string): data della prima settimana di simulazione, nel formato yyyy-MM-dd
         pianificazione_postalizzazioni (string): scelta dell'utente che, tramite la webapp, ha selezionato il tipo di pianificazione_postalizzazioni (valore di default '-' in caso di automatizzata)
+        flag_recupero_residui (int): flag che ci dice se recuperare o meno i residui durante la simulazione (per la simulazione automatizzata dipende dal parametro d'ambiente del sistema gestione_residui_simulazione mentre per la manuale dipende dall'impostazione selezionata dall'utente nello STEP 1 della simulazione)
+        s3_client (botocore.client.S3): connessione ad s3
+        source_bucket (string): bucket contenente i file csv sorgenti da importare successivamente tramite l'operazione di IMPORT_DATA
     
     Returns:
         list of dict: lista contenente un dizionario per ogni file csv dei residui che dovrà essere importato nella prima settimana di simulazione
     """
-    date_today = datetime.strptime(start_timestamp_simulazione, '%Y-%m-%d %H:%M:%S').date()
-    prima_settimana_simulazione = date.fromisoformat(prima_settimana_simulazione_string)
-    # controlliamo se vogliamo simulare il mese in cui ci troviamo, un mese passato o il mese successivo
-    if (prima_settimana_simulazione.year,prima_settimana_simulazione.month) == (date_today.year,date_today.month):
-        # SIMULAZIONE MESE CORRENTE
-        if calcolo_numero_settimana_attuale_nel_mese(start_timestamp_simulazione) == 0:
-            # caso in cui siamo nella prima settimana, quindi il mese inizia con lunedì oppure il mese inizia a cavallo con la fine del precedente
-            delivery_date_residui = prima_settimana_simulazione - timedelta(days=7)
-        else:
-            # caso in cui siamo dalla seconda settimana in poi
-            delivery_date_residui = prima_settimana_simulazione
-        # se siamo al lunedì della settimana corrente devo considerare quella precedente perché pianificazione gira il lunedì
-        if date_today==delivery_date_residui:
-            delivery_date_residui = delivery_date_residui - timedelta(days=7)
-    elif (prima_settimana_simulazione.year,prima_settimana_simulazione.month) > (date_today.year,date_today.month):
-        # SIMULAZIONE MESE FUTURO CUT-OFF (ricorda: da requisito, recuperiamo i residui solo se simuliamo il mese successivo)
-        if prima_settimana_simulazione.year == date_today.year and ((prima_settimana_simulazione.month - date_today.month) == 1):
-            delivery_date_residui = date_today - timedelta(days=date_today.weekday())
+    if flag_recupero_residui == 1:
+        date_today = datetime.strptime(start_timestamp_simulazione, '%Y-%m-%d %H:%M:%S').date()
+        prima_settimana_simulazione = date.fromisoformat(prima_settimana_simulazione_string)
+        # controlliamo se vogliamo simulare il mese in cui ci troviamo, un mese passato o il mese successivo
+        if (prima_settimana_simulazione.year,prima_settimana_simulazione.month) == (date_today.year,date_today.month):
+            # SIMULAZIONE MESE CORRENTE
+            if calcolo_numero_settimana_attuale_nel_mese(start_timestamp_simulazione) == 0:
+                # caso in cui siamo nella prima settimana, quindi il mese inizia con lunedì oppure il mese inizia a cavallo con la fine del precedente
+                delivery_date_residui = prima_settimana_simulazione - timedelta(days=7)
+            else:
+                # caso in cui siamo dalla seconda settimana in poi
+                delivery_date_residui = prima_settimana_simulazione
             # se siamo al lunedì della settimana corrente devo considerare quella precedente perché pianificazione gira il lunedì
             if date_today==delivery_date_residui:
-                delivery_date_residui = delivery_date_residui - timedelta(days=7)   
+                delivery_date_residui = delivery_date_residui - timedelta(days=7)
+        elif (prima_settimana_simulazione.year,prima_settimana_simulazione.month) > (date_today.year,date_today.month):
+            # SIMULAZIONE MESE FUTURO CUT-OFF (ricorda: da requisito, recuperiamo i residui solo se simuliamo il mese successivo)
+            if prima_settimana_simulazione.year == date_today.year and ((prima_settimana_simulazione.month - date_today.month) == 1):
+                delivery_date_residui = date_today - timedelta(days=date_today.weekday())
+                # se siamo al lunedì della settimana corrente devo considerare quella precedente perché pianificazione gira il lunedì
+                if date_today==delivery_date_residui:
+                    delivery_date_residui = delivery_date_residui - timedelta(days=7)   
+            else:
+                delivery_date_residui = None
         else:
-            delivery_date_residui = None
-    else:
-        # SIMULAZIONE MESE PASSATO
-        delivery_date_residui = prima_settimana_simulazione
-    # recuperiamo i residui per poi fare import data sulla prima settimana di simulazione
-    if delivery_date_residui:
-        print(f'La delivery date per il recupero dei residui è: {delivery_date_residui}')
-        # AMBIENTE DI PROD - MODIFICA PROVVISORIA
-        #lista_file_residui = recupero_residui(str(delivery_date_residui),prefix_s3,id_simulazione,prima_settimana_simulazione_string,pianificazione_postalizzazioni)
-        lista_file_residui = []
-        if len(lista_file_residui) != 0:
-            print("Per questa simulazione ci sono residui!")
+            # SIMULAZIONE MESE PASSATO
+            delivery_date_residui = prima_settimana_simulazione
+        # recuperiamo i residui che saranno importati dall'import data sulla prima settimana di simulazione
+        if delivery_date_residui:
+            print(f'La delivery date per il recupero dei residui è: {delivery_date_residui}')
+            lista_file_residui = []
+            objects = s3_client.list_objects_v2(Bucket=source_bucket, Prefix=prefix_s3+f'dati_extra/residui/{str(delivery_date_residui)}/')
+            for obj in objects.get("Contents", []):
+                if obj["Key"][-4:] == '.csv':
+                    lista_file_residui.append({'settimana_import': prima_settimana_simulazione_string, 's3_file_key': obj["Key"], 'id_simulazione':id_simulazione, 'pianificazione_postalizzazioni':pianificazione_postalizzazioni})
+            if len(lista_file_residui) != 0:
+                print("Per questa simulazione ci sono residui!")
+            else:
+                print("Per questa simulazione non sono stati trovati residui da recuperare")
+            return lista_file_residui
         else:
-            print("Per questa simulazione non sono stati trovati residui da recuperare!")
-        return lista_file_residui
+            print("Per questa simulazione non verranno recuperati residui")
+            return []
     else:
-        print("Per questa simulazione non verranno recuperati residui!")
+        print("Per questa simulazione è stato scelto di non recuperare residui")
         return []
 
 
 def popolamento_lista_file_csv(s3_client,source_bucket,lista_settimane,id_simulazione,pianificazione_postalizzazioni):
     """
-        Popoliamo la lista dei file csv postalizzazioni (default o mock) sui quali effettuare l'operazione di IMPORT_DATA
-    
-        Args:
-            s3_client (botocore.client.S3): connessione ad s3
-            source_bucket (string): bucket contenente i file csv sorgenti da importare successivamente tramite l'operazione di IMPORT_DATA
-            lista_settimane (list): lista settimane di simulazione contenenti postalizzazioni (default o mock), formato "yyyy-MM-dd"
-            id_simulazione (string): identificativo univoco della simulazione sul db
-            pianificazione_postalizzazioni (string): scelta dell'utente che, tramite la webapp, ha selezionato il tipo di pianificazione_postalizzazioni (valore di default '-' in caso di automatizzata)
-    
-        Returns:
-            list: lista dei file csv postalizzazioni (default o mock) sui quali effettuare l'operazione di IMPORT_DATA
+    Popoliamo la lista dei file csv postalizzazioni (default o mock) sui quali effettuare l'operazione di IMPORT_DATA
+
+    Args:
+        s3_client (botocore.client.S3): connessione ad s3
+        source_bucket (string): bucket contenente i file csv sorgenti da importare successivamente tramite l'operazione di IMPORT_DATA
+        lista_settimane (list): lista settimane di simulazione contenenti postalizzazioni (default o mock), formato "yyyy-MM-dd"
+        id_simulazione (string): identificativo univoco della simulazione sul db
+        pianificazione_postalizzazioni (string): scelta dell'utente che, tramite la webapp, ha selezionato il tipo di pianificazione_postalizzazioni (valore di default '-' in caso di automatizzata)
+
+    Returns:
+        list: lista dei file csv postalizzazioni (default o mock) sui quali effettuare l'operazione di IMPORT_DATA
     """
     lista_file_da_appendere = []
     for singola_settimana in lista_settimane:
@@ -262,7 +201,7 @@ def popolamento_lista_file_csv(s3_client,source_bucket,lista_settimane,id_simula
     return lista_file_da_appendere
 
 
-def recupero_lista_csv_sorgenti(source_bucket,prefix_s3,id_simulazione,prima_settimana_simulazione,start_timestamp_simulazione,pianificazione_postalizzazioni,postalizzazioni_fuori_commessa):
+def recupero_lista_csv_sorgenti(source_bucket,prefix_s3,id_simulazione,prima_settimana_simulazione,start_timestamp_simulazione,pianificazione_postalizzazioni,postalizzazioni_fuori_commessa,flag_recupero_residui):
     """
     Recuperiamo la lista dei file csv sui quali effettuare l'operazione di IMPORT_DATA
 
@@ -273,6 +212,7 @@ def recupero_lista_csv_sorgenti(source_bucket,prefix_s3,id_simulazione,prima_set
         prima_settimana_simulazione (string): prima settimana di simulazione, formato "yyyy-MM-dd"
         pianificazione_postalizzazioni (string): scelta dell'utente che, tramite la webapp, ha selezionato il tipo di pianificazione_postalizzazioni (valore di default '-' in caso di automatizzata)
         postalizzazioni_fuori_commessa: scelta dell'utente che, tramite la webapp, ha selezionato o meno la checkbox delle postalizzazioni fuori commessa
+        flag_recupero_residui (int): flag che ci dice se recuperare o meno i residui durante la simulazione (per la simulazione automatizzata dipende dal parametro d'ambiente del sistema gestione_residui_simulazione mentre per la manuale dipende dall'impostazione selezionata dall'utente nello STEP 1 della simulazione)
 
     Returns:
         list: lista dei file csv sui quali effettuare l'operazione di IMPORT_DATA
@@ -295,7 +235,7 @@ def recupero_lista_csv_sorgenti(source_bucket,prefix_s3,id_simulazione,prima_set
         lista_settimane = [cp["Prefix"] for cp in objects.get("CommonPrefixes", [])]
         lista_file_csv.extend(popolamento_lista_file_csv(s3_client,source_bucket,lista_settimane,id_simulazione,pianificazione_postalizzazioni))  
     # recupero residui
-    lista_file_csv.extend(gestione_residui(prefix_s3, id_simulazione, prima_settimana_simulazione, start_timestamp_simulazione, pianificazione_postalizzazioni))
+    lista_file_csv.extend(gestione_residui(prefix_s3, id_simulazione, prima_settimana_simulazione, start_timestamp_simulazione, pianificazione_postalizzazioni, flag_recupero_residui, s3_client, source_bucket))
     return lista_file_csv
 
 
@@ -309,6 +249,7 @@ def lambda_handler(event, context):
     start_timestamp_simulazione = event["output_lambda_ConfigurazioneSimulazione"]['Payload']['start_timestamp_simulazione']
     pianificazione_postalizzazioni = event["output_lambda_ConfigurazioneSimulazione"]['Payload']["pianificazione_postalizzazioni"]
     postalizzazioni_fuori_commessa = event["output_lambda_ConfigurazioneSimulazione"]['Payload']["postalizzazioni_fuori_commessa"]
+    flag_recupero_residui = int(event["gestione_residui_simulazione"])
     if tipo_simulazione == 'Automatizzata':
         # recupero parametro id_simulazione
         id_simulazione = event["output_lambda_ConfigurazioneSimulazione"]['Payload']['id_simulazione_automatizzata']
@@ -316,11 +257,11 @@ def lambda_handler(event, context):
         # recupero parametro id_simulazione
         id_simulazione = event['id_simulazione_manuale']
     else:
-        raise Exception('Parametro tipo_simulazione non valorizzato')
+        raise Exception('Parametro tipo_simulazione non conforme')
     # recuperiamo il path s3 per prendere i csv delle postalizzazioni
     full_prefix = recupero_ultima_data_estrazione(source_bucket, mese_simulazione, start_timestamp_simulazione)
     # recuperiamo la lista dei csv delle postalizzazioni
-    lista_file_csv = recupero_lista_csv_sorgenti(source_bucket,full_prefix,id_simulazione,prima_settimana_simulazione,start_timestamp_simulazione,pianificazione_postalizzazioni,postalizzazioni_fuori_commessa)
+    lista_file_csv = recupero_lista_csv_sorgenti(source_bucket,full_prefix,id_simulazione,prima_settimana_simulazione,start_timestamp_simulazione,pianificazione_postalizzazioni,postalizzazioni_fuori_commessa,flag_recupero_residui)
     # generiamo un'eccezione se la lista_file_csv è vuota
     if len(lista_file_csv) != 0:
         return {'statusCode': 200, 'lista_file_csv': lista_file_csv}
