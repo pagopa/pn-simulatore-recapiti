@@ -896,6 +896,7 @@
                         var post_monthly_estimate_default = resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['post_monthly_estimate_default'];
                         var post_monthly_estimate_mock = resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['post_monthly_estimate_mock'];
                         var post_monthly_estimate_fuori_commessa = resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['post_monthly_estimate_fuori_commessa'];
+                        var count_residui_montly = resp.lista_output_capacity_setting[recapitista][singola_regione_codsiglaprovincia_product][0]['count_residui'];
                         var post_monthly_estimate_totale = parseInt(post_monthly_estimate_default);
                         var info_post_monthly_estimate = `DEFAULT: ${post_monthly_estimate_default}`;
                         if (post_monthly_estimate_mock != null && post_monthly_estimate_mock != 0) {
@@ -905,6 +906,10 @@
                         if (post_monthly_estimate_fuori_commessa != null && post_monthly_estimate_fuori_commessa != 0) {
                             post_monthly_estimate_totale += parseInt(post_monthly_estimate_fuori_commessa);
                             info_post_monthly_estimate += `\nFUORI_COMMESSA: ${post_monthly_estimate_fuori_commessa}`;
+                        }
+                        if (count_residui_montly != null && count_residui_montly != 0) {
+                            post_monthly_estimate_totale += parseInt(count_residui_montly);
+                            info_post_monthly_estimate += `\nRESIDUI: ${count_residui_montly}`;
                         }
                         content_capacita += `
                             <div class="accordion accordion_regprovprod" data-group="${singola_regione_codsiglaprovincia_product}">
@@ -944,7 +949,7 @@
                             var post_weekly_estimate_default = singola_capacity.post_weekly_estimate_default;
                             var post_weekly_estimate_mock = singola_capacity.post_weekly_estimate_mock;
                             var post_weekly_estimate_fuori_commessa = singola_capacity.post_weekly_estimate_fuori_commessa;
-                            var count_residui = singola_capacity.count_residui;
+                            var count_residui_weekly = singola_capacity.count_residui;
                             var post_weekly_estimate_totale = parseInt(singola_capacity.post_weekly_estimate_default);
                             var info_post_weekly_estimate = `&nbsp;&nbsp;<span><i class="fa-solid fa-circle-info" data-bs-toggle="tooltip" data-bs-placement="top" title="DEFAULT: ${singola_capacity.post_weekly_estimate_default}`;
                             if (post_weekly_estimate_mock != null && post_weekly_estimate_mock != 0) {
@@ -955,9 +960,9 @@
                                 post_weekly_estimate_totale += parseInt(post_weekly_estimate_fuori_commessa);
                                 info_post_weekly_estimate += `\nFUORI_COMMESSA: ${post_weekly_estimate_fuori_commessa}`;
                             }
-                            if (count_residui != null && counter_livello_3 == 0 && count_residui != 0) { // i residui vanno aggiunti solo sulla prima settimana
-                                post_weekly_estimate_totale += parseInt(count_residui);
-                                info_post_weekly_estimate += `\nRESIDUI: ${count_residui}`;
+                            if (count_residui_weekly != null && counter_livello_3 == 0 && count_residui_weekly != 0) { // i residui vanno aggiunti solo sulla prima settimana
+                                post_weekly_estimate_totale += parseInt(count_residui_weekly);
+                                info_post_weekly_estimate += `\nRESIDUI: ${count_residui_weekly}`;
                             }
                             info_post_weekly_estimate += `"></i></span>`;
                             if (nuova_simulazione){
