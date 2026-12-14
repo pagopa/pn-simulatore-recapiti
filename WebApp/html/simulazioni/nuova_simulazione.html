@@ -410,7 +410,7 @@
     </div>
 </div>
 
-<!-- MODAL ATTENZIONE: se viene modificata la selezione per la modalità di pianificazione delle postalizzazioni, tutte i dati delle commesse di mock e/o fuori commessa andranno persi -->
+<!-- MODAL ATTENZIONE: se viene modificata la selezione per la modalità di pianificazione delle postalizzazioni, tutti i dati delle commesse di mock e/o fuori commessa andranno persi -->
 <div class="modal" id="ModalCambioOpzione" tabindex="-1">
   <div class="modal-dialog">
     <div class="modal-content">
@@ -593,36 +593,47 @@
                 }
             }
         }
-        else{//step_attuale=='2'
-            if(simulazione_esistente=='False' || id_old_simulazione!=null){
-                var bozza_mese_da_simulare = document.getElementById("mese_da_simulare").value;
-                var pianificazione_postalizzazioni = document.getElementById("pianificazione_postalizzazioni").value;
-                var checkbox_postalizzazioni_fuori_commessa = document.getElementById("checkbox_postalizzazioni_fuori_commessa").checked;
-                // salviamo le postalizzazioni dello STEP 2
-                const datiTabelleMock = estrarreDatiStep2();
-                // start spinner
-                spinner_loading();
-                $.ajax({
-                    url: `/salvataggio_dati_tabelle_mock_ajax`,
-                    type: 'GET',
-                    data: {'id_simulazione':id_simulazione,'dati_tabelle_mock':JSON.stringify(datiTabelleMock),'pianificazione_postalizzazioni':pianificazione_postalizzazioni,'checkbox_postalizzazioni_fuori_commessa':checkbox_postalizzazioni_fuori_commessa},
-                    success: function (resp) {
-                        // stop spinner
-                        document.getElementById("spinner_loading").innerHTML = '';
-                        if (resp['esito']!=200){
-                            throw new Error("Errore durante il salvataggio");
-                        }
-                    },
-                    error: function (resp) {
-                        alert('Errore durante il salvataggio');
-                        // stop spinner
-                        document.getElementById("spinner_loading").innerHTML = '';
-                    },
-                    complete: function (resp) {
-                        // stop spinner
-                        document.getElementById("spinner_loading").innerHTML = '';
+        else if (step_attuale=='2'){
+            var bozza_mese_da_simulare = document.getElementById("mese_da_simulare").value;
+            var pianificazione_postalizzazioni = document.getElementById("pianificazione_postalizzazioni").value;
+            var checkbox_postalizzazioni_fuori_commessa = document.getElementById("checkbox_postalizzazioni_fuori_commessa").checked;
+            // salviamo le postalizzazioni dello STEP 2
+            const datiTabelleMock = estrarreDatiStep2();
+            // start spinner
+            spinner_loading();
+            $.ajax({
+                url: `/salvataggio_dati_tabelle_mock_ajax`,
+                type: 'GET',
+                data: {'id_simulazione':id_simulazione,'dati_tabelle_mock':JSON.stringify(datiTabelleMock),'pianificazione_postalizzazioni':pianificazione_postalizzazioni,'checkbox_postalizzazioni_fuori_commessa':checkbox_postalizzazioni_fuori_commessa},
+                success: function (resp) {
+                    // stop spinner
+                    document.getElementById("spinner_loading").innerHTML = '';
+                    if (resp['esito']!=200){
+                        throw new Error("Errore durante il salvataggio");
                     }
-                });
+                },
+                error: function (resp) {
+                    alert('Errore durante il salvataggio');
+                    // stop spinner
+                    document.getElementById("spinner_loading").innerHTML = '';
+                },
+                complete: function (resp) {
+                    // stop spinner
+                    document.getElementById("spinner_loading").innerHTML = '';
+                }
+            });
+            // PRE-CARICHIAMO LO STEP 3 IN CASO DI MODIFICA SIMULAZIONE/MODIFICA BOZZA O NEW_FROM_OLD
+            // caso modifica simulazione/modifica bozza - recuperiamo l'id_simulazione dalla simulazione_selezionata
+            if ('{{simulazione_esistente}}'=='True' && '{{simulazione_selezionata.new_from_old}}'=='False'){
+                id_simulazione = '{{simulazione_selezionata.ID}}';
+                if ('{{simulazione_selezionata.MESE_SIMULAZIONE}}'!=null && '{{simulazione_selezionata.TIPO_CAPACITA}}'!=null && '{{simulazione_selezionata.PIANIFICAZIONE_POSTALIZZAZIONI}}'!=null && '{{simulazione_selezionata.POSTALIZZAZIONI_FUORI_COMMESSA}}'!=null){
+                    carica_tabella_capacita_ajax(true);   
+                }
+            }
+            // caso new_from_old - recuperiamo l'id_old_simulazione
+            else if ('{{simulazione_esistente}}'=='False' && '{{simulazione_selezionata.new_from_old}}'=='True'){
+                id_old_simulazione = '{{simulazione_selezionata.ID}}';
+                carica_tabella_capacita_ajax(true);
             }
         }
         mostra_step_multiform(currentStep + 1);
@@ -830,6 +841,7 @@
         var mese_da_simulare_selezionato = document.querySelector('#mese_da_simulare').value;
         var pianificazione_postalizzazioni = document.getElementById("pianificazione_postalizzazioni").value;
         var checkbox_postalizzazioni_fuori_commessa = document.getElementById("checkbox_postalizzazioni_fuori_commessa").checked;
+        var radiobox_residui = document.getElementById("radiobutton_trigger_residuo_si").checked;
         // è obbligatorio selezionare sia il tipo di capacità che il mese da simulare
         if (tipo_capacita_selezionata == '' ||  mese_da_simulare_selezionato == ''){
             return;
@@ -850,7 +862,8 @@
                 'id_old_simulazione':id_old_simulazione,
                 'get_modified_capacity':get_modified_capacity,
                 'pianificazione_postalizzazioni':pianificazione_postalizzazioni,
-                'checkbox_postalizzazioni_fuori_commessa':checkbox_postalizzazioni_fuori_commessa
+                'checkbox_postalizzazioni_fuori_commessa':checkbox_postalizzazioni_fuori_commessa,
+                'radiobox_residui':radiobox_residui
             },
             success: function(resp){
                 var nuova_simulazione = resp.nuova_simulazione;
@@ -972,6 +985,8 @@
                             }
                             // quando post_weekly_estimate_totale = 0 siamo nella situazione in cui l'utente ha aggiunto una nuova riga con il tasto '+'
                             class_riga_aggiunta = '';
+                            capacita_bau_precedente = null;
+                            capacita_reale_precedente = null;
                             if (post_weekly_estimate_totale == 0){
                                 capacita_bau_originale = capacita_bau_precedente;
                                 capacita_reale = capacita_reale_precedente;
@@ -1088,18 +1103,6 @@
 <!-- GESTIONE CASISTICHE MODIFICA SIMULAZIONE O NEW_FROM_OLD -->
 <script>
     document.addEventListener("DOMContentLoaded", async function () {
-        // MODIFICA SIMULAZIONE - recuperiamo l'id_simulazione dalla simulazione_selezionata
-        if ('{{simulazione_esistente}}'=='True' && '{{simulazione_selezionata.new_from_old}}'=='False'){
-            id_simulazione = '{{simulazione_selezionata.ID}}';
-            if ('{{simulazione_selezionata.MESE_SIMULAZIONE}}'!=null && '{{simulazione_selezionata.TIPO_CAPACITA}}'!=null && '{{simulazione_selezionata.PIANIFICAZIONE_POSTALIZZAZIONI}}'!=null && '{{simulazione_selezionata.POSTALIZZAZIONI_FUORI_COMMESSA}}'!=null){
-                carica_tabella_capacita_ajax(true);   
-            }
-        }
-        // NEW_FROM_OLD - recuperiamo l'id_old_simulazione
-        else if ('{{simulazione_esistente}}'=='False' && '{{simulazione_selezionata.new_from_old}}'=='True'){
-            id_old_simulazione = '{{simulazione_selezionata.ID}}';
-            carica_tabella_capacita_ajax(true);
-        }
         // trigger fittizio change STEP 2
         document.getElementById('checkbox_postalizzazioni_fuori_commessa').dispatchEvent(new Event('change'));
         document.getElementById('pianificazione_postalizzazioni').dispatchEvent(new Event('change'));
