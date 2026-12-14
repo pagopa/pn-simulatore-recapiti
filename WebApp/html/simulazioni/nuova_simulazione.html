@@ -463,6 +463,7 @@
     const radiobox_schedule = document.getElementById("radiobutton_trigger_schedule");
     const radiobox_now = document.getElementById("radiobutton_trigger_now");
     const radiobox_residui_si = document.getElementById("radiobutton_trigger_residuo_si");
+    const radiobox_residui_no = document.getElementById("radiobutton_trigger_residuo_no");
     const input_datetime_schedule = document.getElementById("timeSchedule");
     const datetimeField = document.getElementById("datetimeField");
     // variabile che ospiterà l'id_simulazione in caso di nuova simulazione o modifica simulazione
@@ -731,6 +732,13 @@
     });
 </script>
 
+<script>
+    // Funzione per nascondere il testo dell'informativa sui residui quando scelto no flag recupero residui
+    function nascondi_informativa_residui(){
+        document.getElementById('informativa_residui').innerHTML = '';
+    }
+</script>
+
 <!-- Alert informativo che avvisa l'utente su eventuali residui che verranno recuperati -->
 <script>
     function recupero_data_residui() {
@@ -767,6 +775,7 @@
     radiobox_schedule.addEventListener('change', recupero_data_residui);
     radiobox_now.addEventListener('change', recupero_data_residui);
     radiobox_residui_si.addEventListener('change', recupero_data_residui);
+    radiobox_residui_no.addEventListener('change', nascondi_informativa_residui);
     input_datetime_schedule.addEventListener('input', recupero_data_residui);
 </script>
 
