@@ -782,7 +782,7 @@ class view_output_modified_capacity_setting(pg.View):
     SIMULAZIONE_ID = models.IntegerField(null=True)
 
     sql = """
-          WITH "OUTPUT_DEFAULT" AS (
+        WITH "OUTPUT_DEFAULT" AS (
         SELECT
         ROW_NUMBER() OVER () AS id,
         public."CAPACITA_SIMULATE"."UNIFIED_DELIVERY_DRIVER",         
@@ -871,6 +871,7 @@ class view_output_modified_capacity_setting(pg.View):
         ON public."CAPACITA_SIMULATE"."SIMULAZIONE_ID" = public."SIMULAZIONE"."ID"
         LEFT JOIN public."output_capacity_setting_mock"
         ON public."CAPACITA_SIMULATE"."UNIFIED_DELIVERY_DRIVER" = public."output_capacity_setting_mock"."UNIFIED_DELIVERY_DRIVER"
+        AND public."CAPACITA_SIMULATE"."SIMULAZIONE_ID" = public."output_capacity_setting_mock"."SIMULAZIONE_ID"
         AND public."CAPACITA_SIMULATE"."ACTIVATION_DATE_FROM"::date = public."output_capacity_setting_mock"."ACTIVATION_DATE_FROM"::date
         AND public."CAPACITA_SIMULATE"."COD_SIGLA_PROVINCIA" = public."output_capacity_setting_mock"."COD_SIGLA_PROVINCIA"
         AND public."CAPACITA_SIMULATE"."PRODUCT_890" = public."output_capacity_setting_mock"."PRODUCT_890"
