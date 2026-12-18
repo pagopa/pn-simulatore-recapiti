@@ -114,6 +114,7 @@ def nuova_simulazione(request, id_simulazione):
         simulazione_selezionata.new_from_old = False
         context['simulazione_selezionata'] = simulazione_selezionata
         context['simulazione_esistente'] = True
+        context['capacita_simulate_step_3'] = True if table_capacita_simulate.objects.filter(SIMULAZIONE_ID = simulazione_selezionata.ID).count() != 0 else False
         context['tabelle_mock'] = tabelle_mock
     return render(request, "simulazioni/nuova_simulazione.html", context)
 
