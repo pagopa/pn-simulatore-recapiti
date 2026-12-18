@@ -95,14 +95,14 @@
                 <div class="col-auto">
                     <!-- Radio Resisuo Si -->
                     <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="radio" name="residuo_radiobutton_trigger" id="radiobutton_trigger_residuo_si" value="si" required {% if simulazione_selezionata.FLAG_RESIDUI == True %}checked{% endif %}>
+                        <input class="form-check-input" type="radio" name="residuo_radiobutton_trigger" id="radiobutton_trigger_residuo_si" value="si" required {% if simulazione_selezionata.FLAG_RESIDUI == True %}checked{% endif %} {% if simulazione_selezionata.new_from_old == True or capacita_simulate_step_3 == True %}disabled{% endif %}>
                         <label class="form-check-label" for="radiobutton_trigger_residuo_si">Si</label>
                     </div>
                 </div>
                 <div class="col-auto">
                     <!-- Radio Residuo No -->
                     <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="radio" name="residuo_radiobutton_trigger" id="radiobutton_trigger_residuo_no" value="no" {% if simulazione_selezionata.FLAG_RESIDUI == False %}checked{% endif %}>
+                        <input class="form-check-input" type="radio" name="residuo_radiobutton_trigger" id="radiobutton_trigger_residuo_no" value="no" {% if simulazione_selezionata.FLAG_RESIDUI == False %}checked{% endif %} {% if simulazione_selezionata.new_from_old == True or capacita_simulate_step_3 == True %}disabled{% endif %}>
                         <label class="form-check-label" for="radiobutton_trigger_residuo_no">No</label>
                     </div>
                 </div>
@@ -112,7 +112,7 @@
                     <label class="form-label"><b>Mese da simulare</b></label>
                 </div>
                 <div class="col-auto w-50">
-                    <select required class="form-select" id="mese_da_simulare" name="mese_da_simulare" {% if simulazione_selezionata.new_from_old == True %}style="pointer-events: none; background-color: #f0f0f0;"{% endif %} onchange="pulizia_step_3()">
+                    <select required class="form-select" id="mese_da_simulare" name="mese_da_simulare" {% if simulazione_selezionata.new_from_old == True or capacita_simulate_step_3 == True %}disabled{% endif %}>
                         <option selected disabled class="text-center" value="">--- Seleziona un mese da simulare ---</option>
                         {% for singolo_mese in lista_mesi %}
                             <option value="{{singolo_mese.0}}" {% if simulazione_selezionata.MESE_SIMULAZIONE == singolo_mese.0 %}selected{% endif %}>{{singolo_mese.1}}</option>
@@ -153,14 +153,14 @@
                     <button type="button" class="btn btn-primary btn-md d-none" onclick="getNomeUtente(utenteExtra=true)" id="buttonPostMax"> Inserire postalizzazioni fuori commessa </button>
                 </div>
                 <div class = "col-4 ">
-                    <input class="form-check-input" type="checkbox" value="" id="checkbox_postalizzazioni_fuori_commessa" {% if simulazione_selezionata.POSTALIZZAZIONI_FUORI_COMMESSA %}checked{% endif %}>
+                    <input class="form-check-input" type="checkbox" value="" id="checkbox_postalizzazioni_fuori_commessa" {% if simulazione_selezionata.POSTALIZZAZIONI_FUORI_COMMESSA %}checked{% endif %} {% if simulazione_selezionata.new_from_old == True or capacita_simulate_step_3 == True %}disabled{% endif %}>
                     <label class="form-check-label" for="checkbox_postalizzazioni_fuori_commessa"> Aggiungi postalizzazioni fuori commessa</label>
                 </div>
             </div>
             <div class="row">
                     <label class="form-label"><b>Scegliere la modalità di pianificazione delle postalizzazioni:</b></label>
             </div>
-            <select required class="form-select" name="pianificazione_postalizzazioni" id="pianificazione_postalizzazioni" aria-label="Default select example">
+            <select required class="form-select" name="pianificazione_postalizzazioni" id="pianificazione_postalizzazioni" aria-label="Default select example" {% if simulazione_selezionata.new_from_old == True or capacita_simulate_step_3 == True %}style="pointer-events: none; background-color: #f0f0f0;"{% endif %}>
                 <option selected enabled value="Utilizza le commesse di default">Utilizza le commesse di default</option>
                 <option value="Utilizza le commesse di default e le commesse di mock" {% if simulazione_selezionata.PIANIFICAZIONE_POSTALIZZAZIONI == 'Utilizza le commesse di default e le commesse di mock' %}selected{% endif %}>Utilizza le commesse di default e le commesse di mock</option>
                 <option value="Utilizza solo le commesse di mock" {% if simulazione_selezionata.PIANIFICAZIONE_POSTALIZZAZIONI == 'Utilizza solo le commesse di mock' %}selected{% endif %}>Utilizza solo le commesse di mock</option>
@@ -186,11 +186,11 @@
                     <label for="inputEnte" id="labelEnte" class="form-label d-none fw-bold">ID Ente:</label>
                 </div>
                 <div class="col-auto d-flex ">
-                    <input type="text" id="inputEnte" class="form-control d-none" placeholder="Inserire ID Ente">
+                    <input type="text" id="inputEnte" class="form-control d-none" placeholder="Inserire ID Ente" {% if simulazione_selezionata.new_from_old == True or capacita_simulate_step_3 == True %}disabled{% endif %}>
                 </div>
                 <div class="col-auto d-flex justify-content-end">
                     <button type="button" id="buttonApriModal" class="btn btn-primary d-none"  
-                    onclick="getNomeUtente()">Compilare commesse di mock </button>
+                    onclick="getNomeUtente()" {% if simulazione_selezionata.new_from_old == True or capacita_simulate_step_3 == True %}disabled{% endif %}>Compilare commesse di mock </button>
                 </div> 
             </div>
             <br>
@@ -281,7 +281,7 @@
                     <button type="button" class="btn btn-primary" onclick="step_precedente_multiform('3')"><i class="fa-solid fa-arrow-left"></i> Indietro</button>
                 </div>
                 <div class="col d-grid gap-2 mx-auto">
-                    <button type="button" class="btn btn-primary" id="salva_bozza" data-bs-toggle="modal" data-bs-target="#exampleModal">Salva come bozza <i class="fa-solid fa-file-signature"></i></button>
+                    <button type="button" class="btn btn-primary" id="salva_bozza" data-bs-toggle="modal" data-bs-target="#exampleModal" onclick="avviso_bozza_capacita_caricate()">Salva come bozza <i class="fa-solid fa-file-signature"></i></button>
                 </div>
                 <div class="col d-grid gap-2 mx-auto">
                     <button type="submit" class="btn btn-primary" name="avvia_scheduling" id="avvia_scheduling" data-bs-toggle="modal" data-bs-target="#exampleModal2" onclick="avviso_avvia_scheduling()" class="disabled" disabled>Avvia scheduling 📅</button>
@@ -388,7 +388,7 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-            <p>Sei sicuro di voler salvare come bozza?</p>
+            <p>Sei sicuro di voler salvare come bozza? <span id="avviso_modal_bozza_capacita_caricate"></span></p>
             </div>
             <div class="modal-footer">
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Indietro</button>
@@ -999,8 +999,6 @@
                             }
                             // quando post_weekly_estimate_totale = 0 siamo nella situazione in cui l'utente ha aggiunto una nuova riga con il tasto '+'
                             class_riga_aggiunta = '';
-                            capacita_bau_precedente = null;
-                            capacita_reale_precedente = null;
                             if (post_weekly_estimate_totale == 0){
                                 capacita_bau_originale = capacita_bau_precedente;
                                 capacita_reale = capacita_reale_precedente;
@@ -1131,12 +1129,28 @@
         /*
         Funzione che permette il caricamento del testo per la modal che appare al click sul bottone "Avvia scheduling"        
         */
-        let tipo_scheduling = document.getElementById('avviso_modal_avvia_scheduling');
+        let avviso_modal_avvia_scheduling = document.getElementById('avviso_modal_avvia_scheduling');
         if (radiobox_schedule.checked) {
-            tipo_scheduling.textContent = `Sei sicuro di voler avviare lo scheduling con trigger "Schedule" (${input_datetime_schedule.value})?`;
+            avviso_modal_avvia_scheduling.textContent = `Sei sicuro di voler avviare lo scheduling con trigger "Schedule" (${input_datetime_schedule.value})?`;
         }
         else{
-            tipo_scheduling.innerHTML = 'Sei sicuro di voler avviare lo scheduling con trigger "Now"?';
+            avviso_modal_avvia_scheduling.innerHTML = 'Sei sicuro di voler avviare lo scheduling con trigger "Now"?';
+        }
+    }
+</script>
+
+
+<script>
+    function avviso_bozza_capacita_caricate() {
+        /*
+        Funzione che permette il caricamento del testo per la modal che appare al click sul bottone "Salva come bozza" nello step 3 se l'utente ha scelto "Tipo di capacità da modificare"
+        */
+        let select_tipo_capacita_da_modificare = document.querySelector('#tipo_capacita_da_modificare').value;
+        let avviso_modal_bozza_capacita_caricate = document.getElementById('avviso_modal_bozza_capacita_caricate');
+        if (select_tipo_capacita_da_modificare != ''){
+            avviso_modal_bozza_capacita_caricate.textContent = 'Se sì, non sarà più possibile modificare i seguenti campi: Flag recupero residui, Mese da simulare e Modalità di pianificazione delle postalizzazioni.';
+        }else{
+            avviso_modal_bozza_capacita_caricate.textContent = '';
         }
     }
 </script>
@@ -1680,14 +1694,17 @@
 
         if (listaTabelle.length > 0 ) {
             tabellaEnte.classList.remove("d-none");
-            
+            let disabled_for_checkbox = '';
+            if("{{simulazione_selezionata.new_from_old}}" == 'True' || "{{capacita_simulate_step_3}}" == 'True'){
+                disabled_for_checkbox = `style="display: none;"`;
+            }
             
             let rowsHTML = listaTabelle.map(element => `
                 <tr>
                     <td>${element.id}</td>
                     <td><button type="button" id="btn_visualizza_${element.id}" value="${element.id}" class="btn btn-sm btn-outline-info" onclick="visualizzaTabella(event)" data-bs-toggle="popover" data-bs-trigger="hover"
                         data-bs-placement="top" title="visualizzare tabella"><i class="fa-solid fa-binoculars" ></i></button>
-                        <button type="button" id="btn_cancella_${element.id}" value="${element.id}"class="btn btn-sm btn-outline-danger" onclick="cancellaTabella(event)" data-bs-toggle="popover" data-bs-trigger="hover"
+                        <button type="button" ${disabled_for_checkbox} id="btn_cancella_${element.id}" value="${element.id}"class="btn btn-sm btn-outline-danger" onclick="cancellaTabella(event)" data-bs-toggle="popover" data-bs-trigger="hover"
                         data-bs-placement="top" title="Cancellare tabella"><i class="fa-regular fa-trash-can" ></i></button>
                     </td> 
                 </tr>

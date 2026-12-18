@@ -114,6 +114,7 @@ def nuova_simulazione(request, id_simulazione):
         simulazione_selezionata.new_from_old = False
         context['simulazione_selezionata'] = simulazione_selezionata
         context['simulazione_esistente'] = True
+        context['capacita_simulate_step_3'] = True if table_capacita_simulate.objects.filter(SIMULAZIONE_ID = simulazione_selezionata.ID).count() != 0 else False
         context['tabelle_mock'] = tabelle_mock
     return render(request, "simulazioni/nuova_simulazione.html", context)
 
@@ -505,7 +506,7 @@ def recupero_lista_mesi_simulazione_univoci(pagina_target):
             cursor.execute("""
                 SELECT DISTINCT TO_CHAR("DELIVERY_DATE", 'yyyy-MM') as anno_mese
                 FROM public."SENDER_LIMIT"
-                WHERE EXTRACT(MONTH FROM "DELIVERY_DATE") >= EXTRACT(MONTH FROM now()) and EXTRACT(YEAR FROM "DELIVERY_DATE") >= EXTRACT(YEAR FROM now())
+                WHERE TO_CHAR("DELIVERY_DATE", 'yyyy-MM') >= TO_CHAR(now(), 'yyyy-MM') 
                 ORDER BY anno_mese
             """)
             '''
