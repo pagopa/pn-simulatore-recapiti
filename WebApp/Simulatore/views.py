@@ -219,7 +219,7 @@ def ajax_recupero_capacita(request):
                 # caso new_from_old
                 id_simulazione = id_old_simulazione
             vista_sorgente = 'view_output_modified_capacity_setting'
-            lista_capacita_grezze = list(view_output_modified_capacity_setting.objects.filter(SIMULAZIONE_ID = id_simulazione).exclude(ACTIVATION_DATE_TO__isnull=True).exclude(PRODUCT_890__isnull=True).exclude(PRODUCT_AR__isnull=True).exclude(SUM_MONTHLY_ESTIMATE_DEFAULT__isnull=True).order_by('UNIFIED_DELIVERY_DRIVER','REGIONE','PROVINCIA','ACTIVATION_DATE_FROM').values())
+            lista_capacita_grezze = list(view_output_modified_capacity_setting.objects.filter(SIMULAZIONE_ID = id_simulazione).exclude(ACTIVATION_DATE_TO__isnull=True).exclude(PRODUCT_890__isnull=True).exclude(PRODUCT_AR__isnull=True).exclude(SUM_MONTHLY_ESTIMATE_DEFAULT__isnull=True).exclude(PROVINCIA__isnull=True).order_by('UNIFIED_DELIVERY_DRIVER','REGIONE','PROVINCIA','ACTIVATION_DATE_FROM').values())
             nuova_simulazione = False
         lista_output_capacity_setting = {}
         for item in lista_capacita_grezze:
@@ -234,11 +234,9 @@ def ajax_recupero_capacita(request):
                 product += 'AR-'
             if product!='':
                 product = product[:-1]
-            if recapitista not in lista_output_capacity_setting:
-                lista_output_capacity_setting[recapitista] = {}
-            if regione+'_'+cod_sigla_provincia+'_'+product not in lista_output_capacity_setting[recapitista]:
-                lista_output_capacity_setting[recapitista][regione+'_'+cod_sigla_provincia+'_'+product] = []
             provincia = item['PROVINCIA']
+            # consideriamo i residui solo se flag_residui è settato a True 
+            count_residui = item['COUNT_RESIDUI'] if flag_residui else 0
             if vista_sorgente=='view_output_capacity_setting':
                 post_monthly_estimate_default = item['SUM_MONTHLY_ESTIMATE_DEFAULT']
                 post_monthly_estimate_mock = None
@@ -249,13 +247,14 @@ def ajax_recupero_capacita(request):
                 post_monthly_estimate_mock = item['SUM_MONTHLY_ESTIMATE_MOCK']
                 post_monthly_estimate_fuori_commessa = item['SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA']
                 post_weekly_estimate = item['SUM_WEEKLY_ESTIMATE_DEFAULT']
+                # non consideriamo il record se la somma delle 3 postalizzazioni mensili + residui è uguale a 0
+                if sum(filter(None, [post_monthly_estimate_default,post_monthly_estimate_mock,post_monthly_estimate_fuori_commessa,count_residui])) == 0:
+                    continue
             elif vista_sorgente=='view_output_modified_capacity_setting':
                 post_monthly_estimate_default = item['SUM_MONTHLY_ESTIMATE_DEFAULT']
                 post_monthly_estimate_mock = item['SUM_MONTHLY_ESTIMATE_MOCK']
                 post_monthly_estimate_fuori_commessa = item['SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA']
                 post_weekly_estimate = item['SUM_WEEKLY_ESTIMATE']
-            # consideriamo i residui solo se flag_residui è settato a True 
-            count_residui = item['COUNT_RESIDUI'] if flag_residui else None
             production_capacity = item['PRODUCTION_CAPACITY'] if item['PRODUCTION_CAPACITY'] != None else 0
             peak_capacity = item['PEAK_CAPACITY']
             if nuova_simulazione:
@@ -269,6 +268,10 @@ def ajax_recupero_capacita(request):
             if activation_date_from.day == 1 and activation_date_from.month == mese:
                 continue
             activation_date_to = item['ACTIVATION_DATE_TO']
+            if recapitista not in lista_output_capacity_setting:
+                lista_output_capacity_setting[recapitista] = {}
+            if regione+'_'+cod_sigla_provincia+'_'+product not in lista_output_capacity_setting[recapitista]:
+                lista_output_capacity_setting[recapitista][regione+'_'+cod_sigla_provincia+'_'+product] = []
             lista_output_capacity_setting[recapitista][regione+'_'+cod_sigla_provincia+'_'+product].append(
                 {
                     'regione': regione,
@@ -277,8 +280,8 @@ def ajax_recupero_capacita(request):
                     'post_monthly_estimate_default': post_monthly_estimate_default,
                     'post_monthly_estimate_mock': post_monthly_estimate_mock,
                     'post_monthly_estimate_fuori_commessa': post_monthly_estimate_fuori_commessa,
-                    'post_weekly_estimate': post_weekly_estimate,
                     'count_residui': count_residui,
+                    'post_weekly_estimate': post_weekly_estimate,
                     'product': product,
                     'activation_date_from': activation_date_from,
                     'activation_date_to': activation_date_to,
