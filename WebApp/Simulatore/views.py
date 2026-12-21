@@ -499,20 +499,20 @@ def recupero_lista_mesi_simulazione_univoci(pagina_target):
     with connection.cursor() as cursor:
         if pagina_target == 'nuova_simulazione':
             # AMBIENTE DI DEV
+            '''
             cursor.execute("""
                 SELECT DISTINCT TO_CHAR("DELIVERY_DATE", 'yyyy-MM') as anno_mese
                 FROM public."SENDER_LIMIT"
                 ORDER BY anno_mese
             """)
-            # AMBIENTE DI PROD
             '''
+            # AMBIENTE DI PROD
             cursor.execute("""
                 SELECT DISTINCT TO_CHAR("DELIVERY_DATE", 'yyyy-MM') as anno_mese
                 FROM public."SENDER_LIMIT"
                 WHERE TO_CHAR("DELIVERY_DATE", 'yyyy-MM') >= TO_CHAR(now(), 'yyyy-MM') 
                 ORDER BY anno_mese
             """)
-            '''
         else:
             cursor.execute("""
                 SELECT DISTINCT TO_CHAR("DELIVERY_DATE", 'yyyy-MM') as anno_mese

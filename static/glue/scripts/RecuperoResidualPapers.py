@@ -86,17 +86,17 @@ def recupero_residui(deliveryDate,prefix_s3):
     config = Config(read_timeout=900) # allungato a 15 minuti
     lambda_delayer = boto3.client('lambda',config=config)
     # AMBIENTE DI DEV
+    '''
     payload_lambda={
         "operationType": "GET_RESIDUAL_PAPERS",
         "parameters": ["pn_delayer_paper_delivery_mock_json_view", "2026-10-26", "2026-11-20"]
     }
-    # AMBIENTE DI PROD
     '''
+    # AMBIENTE DI PROD
     payload_lambda={
         "operationType": "GET_RESIDUAL_PAPERS",
         "parameters": ["pn_delayer_paper_delivery_json_view", deliveryDate]
     }
-    '''
     # gestione risposta GET_RESIDUAL_PAPERS
     response_lambda=lambda_delayer.invoke(FunctionName='pn-testDelayerLambda',Payload=json.dumps(payload_lambda))
     read_response = response_lambda['Payload'].read()

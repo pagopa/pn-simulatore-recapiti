@@ -173,7 +173,7 @@ def gestione_residui(prefix_s3,id_simulazione,prima_settimana_simulazione_string
             print("Per questa simulazione non verranno recuperati residui")
             return []
     else:
-        print("Per questa simulazione è stato scelto di non recuperare residui")
+        print("Per questa simulazione si è scelto di non recuperare residui")
         return []
 
 
