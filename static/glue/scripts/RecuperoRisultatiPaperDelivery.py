@@ -166,14 +166,6 @@ for data in lista_date:
             row=list(diz_sorted.values())
             row_list_tot.append(row)
         
-        # Creazione dataframe totale
-        # if j==0 and data==lista_date[0]:
-        # if j==0:
-        #     df_paperdel_tot=spark.createDataFrame(row_list,schema_paperdel)
-        # else:
-        #     df_paperdel=spark.createDataFrame(row_list,schema_paperdel)
-        #     df_paperdel_tot=df_paperdel_tot.union(df_paperdel)
-        
         j=j+1
     
     
@@ -238,18 +230,6 @@ for data in lista_date:
     df_paperdel_tot.unpersist()
     
     
-    # print('Export in S3 - Risultati dopo la 5 settimana')
-    # # Export in S3
-    # df_paperdel_tot_5week =  df_paperdel_tot_filtred.filter(F.col('SETTIMANA_DELIVERY') > lista_date[4])
-
-    
-    # path = "s3://"+s3_bucket+"/output/risultati/" + anno_riferimento + "/" \
-    #                                                                         + mese_riferimento + "/oltre_5_settimane/" \
-    #                                                                         + "id" + str(id_simulazione)
-        
-    
-    # df_paperdel_tot_5week.repartition(1).write.mode('overwrite').option("header",True).csv(path)
-    
 print('Richiamo GET_PAPER_DELIVERY - Residui') 
 print(count_residui_ultima_settimana)
 if count_residui_ultima_settimana > 0:
@@ -291,13 +271,6 @@ if count_residui_ultima_settimana > 0:
             row=list(diz_sorted.values())
             row_list_res.append(row)
     
-        # Creazione dataframe totale
-        # if j==0 and data==lista_date[-1]:
-        #     df_paperdel_res_tot=spark.createDataFrame(row_list_res,schema_paperdel)
-        # else:
-        #     df_paperdel_res=spark.createDataFrame(row_list_res,schema_paperdel)
-        #     df_paperdel_res_tot=df_paperdel_res_tot.union(df_paperdel_res)
-        
         j=j+1
 
     df_paperdel_res_tot=spark.createDataFrame(row_list_res,schema_paperdel)
@@ -357,30 +330,6 @@ if count_residui_ultima_settimana > 0:
         .option("driver", "org.postgresql.Driver") \
         .mode("append") \
         .save()
-
-
-# AMBIENTE DI DEV
-'''
-# Salvataggio file intermedi su S3 (per test)
-path = "s3://" + s3_bucket+"/test/output"
-
-df_paperdel_tot_filtred.repartition(1).write.mode('overwrite').option('header',True).option('sep',';').option('quoteAll','true').format('csv').save(path + "/df_paperdel_tot_filtred")   
-
-df_paperdel_res_tot_filtred.repartition(1).write.mode('overwrite').option('header',True).option('sep',';').option('quoteAll','true').format('csv').save(path + "/df_paperdel_res_tot_filtred")   
-'''
-# AMBIENTE DI PROD
-'''
-'''
-
-
-# id_timestamp=[["1"]]
-# timestamp_df=spark.createDataFrame(id_timestamp,["id"])
-
-# timestamp_df = timestamp_df.withColumn("current_timestamp_string",F.date_format(F.current_timestamp(), "yyyyMMddHHmmss"))
-# timestamp_corrente = timestamp_df.collect()[0][1]
-
-
-
 
 # da lasciare come ultimo comando per indicare che il job ha terminato con SUCCESS la sua esecuzione
 job.commit()

@@ -114,6 +114,7 @@ def nuova_simulazione(request, id_simulazione):
         simulazione_selezionata.new_from_old = False
         context['simulazione_selezionata'] = simulazione_selezionata
         context['simulazione_esistente'] = True
+        context['capacita_simulate_step_3'] = True if table_capacita_simulate.objects.filter(SIMULAZIONE_ID = simulazione_selezionata.ID).count() != 0 else False
         context['tabelle_mock'] = tabelle_mock
     return render(request, "simulazioni/nuova_simulazione.html", context)
 
@@ -124,30 +125,24 @@ def salva_simulazione(request):
     last_update_timestamp = datetime.now(ZoneInfo("Europe/Rome")).strftime('%Y-%m-%d %H:%M:%S')
     tipo_simulazione = 'Manuale'
     # recupero parametri dalla pagina html
-    nome_simulazione,descrizione_simulazione,timestamp_esecuzione,tipo_trigger,stato,mese_da_simulare,tipo_capacita_da_modificare,capacita_json,lista_tabelle_mock = recupero_parametri_input_utente(request)
+    nome_simulazione,descrizione_simulazione,timestamp_esecuzione,tipo_trigger,stato,mese_da_simulare,tipo_capacita_da_modificare,capacita_json,lista_tabelle_mock,flag_residui = recupero_parametri_input_utente(request)
     if request.POST['id_simulazione'] == '':
         # caso salva_bozza sullo step 1
-        id_simulazione_salvata = salvataggio_db_nuova_simulazione(nome_simulazione,descrizione_simulazione,stato,tipo_trigger,timestamp_esecuzione,mese_da_simulare,tipo_capacita_da_modificare,tipo_simulazione)    
+        id_simulazione_salvata = salvataggio_db_nuova_simulazione(nome_simulazione,descrizione_simulazione,stato,tipo_trigger,timestamp_esecuzione,mese_da_simulare,tipo_capacita_da_modificare,tipo_simulazione,flag_residui)
     else:
         # caso nuova simulazione avviata o salva bozza su step 2/3 aggiornamento simulazione esistente sul db (tabella SIMULAZIONE)
-        id_simulazione_salvata = aggiornamento_db_simulazione_esistente(request.POST['id_simulazione'],nome_simulazione,descrizione_simulazione,stato,tipo_trigger,timestamp_esecuzione,mese_da_simulare,tipo_capacita_da_modificare,tipo_simulazione)
+        id_simulazione_salvata = aggiornamento_db_simulazione_esistente(request.POST['id_simulazione'],nome_simulazione,descrizione_simulazione,stato,tipo_trigger,timestamp_esecuzione,mese_da_simulare,tipo_capacita_da_modificare,tipo_simulazione,flag_residui)
         # rimuoviamo eventuali vecchi dati in tabella per aggiungere i nuovi
         table_sender_limit_mock.objects.filter(SIMULAZIONE_ID = id_simulazione_salvata).delete()
         salvataggio_tabelle_mock(lista_tabelle_mock,id_simulazione_salvata,mese_da_simulare)
     # salvataggio sul db capacità modificate dall'utente (tabella CAPACITÀ SIMULATE)
     if mese_da_simulare != None and tipo_capacita_da_modificare != None:
-        lista_all_capacita_modificate = table_capacita_simulate.objects.filter(SIMULAZIONE_ID = id_simulazione_salvata)
-        lista_old_capacita_modificate = lista_all_capacita_modificate.exclude(ACTIVATION_DATE_TO__isnull=True)
-        if lista_old_capacita_modificate:
-            # ci sono già capacità sul db, dobbiamo effettuare upsert
-            upsert_capacita_db(lista_all_capacita_modificate,lista_old_capacita_modificate,tipo_capacita_da_modificare,capacita_json,last_update_timestamp,id_simulazione_salvata)
-        else:
-            # non ci sono capacità nella tabella CAPACITA_SIMULATE, dobbiamo effettuare l'insert perché ci troviamo in una nuova simulazione
-            inserimento_nuove_capacita_db(tipo_capacita_da_modificare,capacita_json,last_update_timestamp,id_simulazione_salvata)
+        # rimuoviamo le capacità simulate precedentemente salvate
+        table_capacita_simulate.objects.filter(SIMULAZIONE_ID = id_simulazione_salvata).delete()
+        # salviamo sul db le nuove capacità
+        inserimento_nuove_capacita_db(tipo_capacita_da_modificare,capacita_json,last_update_timestamp,id_simulazione_salvata)
         # aggiunta prodotti RS nella tabella CAPACITA_SIMULATE recuperandoli dalla tabella DECLARED_CAPACITY
         gestione_prodotti_rs(mese_da_simulare,tipo_capacita_da_modificare,last_update_timestamp,id_simulazione_salvata)
-        
-        
     # gestiamo il redirect dopo aver salvato la simulazione
     if request.POST['stato'] == 'Bozza':
         return redirect("bozze")
@@ -202,6 +197,7 @@ def ajax_recupero_capacita(request):
     get_modified_capacity = request.GET['get_modified_capacity']
     pianificazione_postalizzazioni = request.GET.get('pianificazione_postalizzazioni')
     checkbox_postalizzazioni_fuori_commessa = request.GET.get('checkbox_postalizzazioni_fuori_commessa')
+    flag_residui = True if request.GET.get('radiobox_residui') == 'true' else False
     # calcolo del primo lunedì del mese successivo al mese selezionato dall'utente per la simulazione
     anno, mese = map(int, mese_da_simulare.split('-'))
     primo_lunedi_mese_successivo = date(anno, mese, 1) + relativedelta(months=+1)
@@ -211,16 +207,19 @@ def ajax_recupero_capacita(request):
         if get_modified_capacity=='false':
             # NUOVA SIMULAZIONE
             if pianificazione_postalizzazioni == 'Utilizza le commesse di default' and checkbox_postalizzazioni_fuori_commessa == 'false':
+                vista_sorgente = 'view_output_capacity_setting'
                 lista_capacita_grezze = list(view_output_capacity_setting.objects.filter(MONTH_DELIVERY=mese).filter(Q(ACTIVATION_DATE_FROM__year=mese_da_simulare.split('-')[0], ACTIVATION_DATE_FROM__month=mese_da_simulare.split('-')[1]) | Q(ACTIVATION_DATE_FROM__year=primo_lunedi_mese_successivo.split('-')[0], ACTIVATION_DATE_FROM__month=primo_lunedi_mese_successivo.split('-')[1], ACTIVATION_DATE_FROM__day=primo_lunedi_mese_successivo.split('-')[2])).order_by('UNIFIED_DELIVERY_DRIVER','REGIONE','PROVINCIA','ACTIVATION_DATE_FROM').values())
             else:
-                lista_capacita_grezze = list(view_output_capacity_setting_mock.objects.filter(SIMULAZIONE_ID = id_simulazione).filter(MONTH_DELIVERY=mese).order_by('UNIFIED_DELIVERY_DRIVER','REGIONE','PROVINCIA','ACTIVATION_DATE_FROM').annotate(SUM_MONTHLY_ESTIMATE=Sum(F('SUM_MONTHLY_ESTIMATE_DEFAULT')+Coalesce(F('SUM_MONTHLY_ESTIMATE_MOCK'),0))).values()) # Coalesce mette 0 se ci sono nulli su SUM_MONTHLY_ESTIMATE_MOCK 
+                vista_sorgente = 'view_output_capacity_setting_mock'
+                lista_capacita_grezze = list(view_output_capacity_setting_mock.objects.filter(SIMULAZIONE_ID = id_simulazione).filter(MONTH_DELIVERY=mese).order_by('UNIFIED_DELIVERY_DRIVER','REGIONE','PROVINCIA','ACTIVATION_DATE_FROM').values())
             nuova_simulazione = True
         else:
             # RECUPERIAMO LE CAPACITÀ DA UNA SIMULAZIONE ESISTENTE (per modifica simulazione, modifica bozza o new_from_old). Nota: escludiamo gli ACTIVATION_DATE_TO nulli inseriti nella prima fase di creazione della simulazione per capacità con ACTIVATION_DATE_TO NULL. Escludiamo anche PRODUCT_890 e PRODUCT_AR nulli perché riguardano le capacità recuperate a valle del run e capita nel caso di new_simulazione_from_old
             if id_old_simulazione != '':
                 # caso new_from_old
                 id_simulazione = id_old_simulazione
-            lista_capacita_grezze = list(view_output_modified_capacity_setting.objects.filter(SIMULAZIONE_ID = id_simulazione).exclude(ACTIVATION_DATE_TO__isnull=True).exclude(PRODUCT_890__isnull=True).exclude(PRODUCT_AR__isnull=True).order_by('UNIFIED_DELIVERY_DRIVER','REGIONE','PROVINCIA','ACTIVATION_DATE_FROM').values())
+            vista_sorgente = 'view_output_modified_capacity_setting'
+            lista_capacita_grezze = list(view_output_modified_capacity_setting.objects.filter(SIMULAZIONE_ID = id_simulazione).exclude(ACTIVATION_DATE_TO__isnull=True).exclude(PRODUCT_890__isnull=True).exclude(PRODUCT_AR__isnull=True).exclude(SUM_MONTHLY_ESTIMATE_DEFAULT__isnull=True).exclude(PROVINCIA__isnull=True).order_by('UNIFIED_DELIVERY_DRIVER','REGIONE','PROVINCIA','ACTIVATION_DATE_FROM').values())
             nuova_simulazione = False
         lista_output_capacity_setting = {}
         for item in lista_capacita_grezze:
@@ -235,37 +234,53 @@ def ajax_recupero_capacita(request):
                 product += 'AR-'
             if product!='':
                 product = product[:-1]
-            if recapitista not in lista_output_capacity_setting:
-                lista_output_capacity_setting[recapitista] = {}
-            if regione+'_'+cod_sigla_provincia+'_'+product not in lista_output_capacity_setting[recapitista]:
-                lista_output_capacity_setting[recapitista][regione+'_'+cod_sigla_provincia+'_'+product] = []
             provincia = item['PROVINCIA']
-            post_monthly_estimate = item['SUM_MONTHLY_ESTIMATE']
-            if item['PRODUCTION_CAPACITY'] != None:
-                production_capacity = item['PRODUCTION_CAPACITY']
-            else:
-                production_capacity = 0
+            # consideriamo i residui solo se flag_residui è settato a True 
+            count_residui = item['COUNT_RESIDUI'] if flag_residui else 0
+            if vista_sorgente=='view_output_capacity_setting':
+                post_monthly_estimate_default = item['SUM_MONTHLY_ESTIMATE_DEFAULT']
+                post_monthly_estimate_mock = None
+                post_monthly_estimate_fuori_commessa = None
+                post_weekly_estimate = item['SUM_WEEKLY_ESTIMATE_DEFAULT']
+            elif vista_sorgente=='view_output_capacity_setting_mock':
+                post_monthly_estimate_default = item['SUM_MONTHLY_ESTIMATE_DEFAULT']
+                post_monthly_estimate_mock = item['SUM_MONTHLY_ESTIMATE_MOCK']
+                post_monthly_estimate_fuori_commessa = item['SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA']
+                post_weekly_estimate = item['SUM_WEEKLY_ESTIMATE_DEFAULT']
+                # non consideriamo il record se la somma delle 3 postalizzazioni mensili + residui è uguale a 0
+                if sum(filter(None, [post_monthly_estimate_default,post_monthly_estimate_mock,post_monthly_estimate_fuori_commessa,count_residui])) == 0:
+                    continue
+            elif vista_sorgente=='view_output_modified_capacity_setting':
+                post_monthly_estimate_default = item['SUM_MONTHLY_ESTIMATE_DEFAULT']
+                post_monthly_estimate_mock = item['SUM_MONTHLY_ESTIMATE_MOCK']
+                post_monthly_estimate_fuori_commessa = item['SUM_MONTHLY_ESTIMATE_FUORI_COMMESSA']
+                post_weekly_estimate = item['SUM_WEEKLY_ESTIMATE']
+            production_capacity = item['PRODUCTION_CAPACITY'] if item['PRODUCTION_CAPACITY'] != None else 0
             peak_capacity = item['PEAK_CAPACITY']
             if nuova_simulazione:
                 capacity = item['CAPACITY']
                 original_capacity = capacity
-                # qui è solo fittizia, la andremo a calcolare successivamente per le nuove simulazioni
-                post_weekly_estimate = None
             else:
                 original_capacity = item['CAPACITY']
                 capacity = item['MODIFIED_CAPACITY']
-                post_weekly_estimate = item['SUM_WEEKLY_ESTIMATE']
             activation_date_from = item['ACTIVATION_DATE_FROM']
             # se il primo lunedì del mese è il giorno 1 non la consideriamo come prima settimana. Questa cosa va fatta solamente per la prima settimana del mese corrente e non la prima del mese successivo
             if activation_date_from.day == 1 and activation_date_from.month == mese:
                 continue
             activation_date_to = item['ACTIVATION_DATE_TO']
+            if recapitista not in lista_output_capacity_setting:
+                lista_output_capacity_setting[recapitista] = {}
+            if regione+'_'+cod_sigla_provincia+'_'+product not in lista_output_capacity_setting[recapitista]:
+                lista_output_capacity_setting[recapitista][regione+'_'+cod_sigla_provincia+'_'+product] = []
             lista_output_capacity_setting[recapitista][regione+'_'+cod_sigla_provincia+'_'+product].append(
                 {
                     'regione': regione,
                     'provincia': provincia,
                     'cod_sigla_provincia': cod_sigla_provincia,
-                    'post_monthly_estimate': post_monthly_estimate,
+                    'post_monthly_estimate_default': post_monthly_estimate_default,
+                    'post_monthly_estimate_mock': post_monthly_estimate_mock,
+                    'post_monthly_estimate_fuori_commessa': post_monthly_estimate_fuori_commessa,
+                    'count_residui': count_residui,
                     'post_weekly_estimate': post_weekly_estimate,
                     'product': product,
                     'activation_date_from': activation_date_from,
@@ -276,13 +291,33 @@ def ajax_recupero_capacita(request):
                     'original_capacity': original_capacity
                 }
             )
-        # calcoliamo post_weekly_estimate come post_monthly_estimate distribuita sul numero di settimane per ogni recapitista-regione-provincia-prodotto
+        # per ogni tipo di estimate (default, mock, fuori_commessa), calcoliamo il numero di postalizzazioni settimanali (post_weekly_estimate) come post_monthly_estimate distribuita sul numero di settimane per ogni recapitista-regione-provincia-prodotto. Quindi postalizzazioni mensili diviso il numero di settimane nel mese
         for recapitista,dizionario_reg_prov_prod in lista_output_capacity_setting.items():
             for righe_tabella in dizionario_reg_prov_prod.values():
+                # calcoliamo quante settimane ci sono nel mese escludendo le righe aggiunte nel caso di modifica simulazione o new_from_old (le riconosciamo dal fatto che hanno post_weekly_estimate=0)
+                numero_settimane_nel_mese = 0
                 for singola_riga in righe_tabella:
-                    if nuova_simulazione:
-                        # calcoliamo il numero di postalizzazioni settimanali come postalizzazioni mensili fratto il numero di settimane nel mese
-                        singola_riga['post_weekly_estimate'] = int(round(singola_riga['post_monthly_estimate'] / len(righe_tabella), 0))
+                    if singola_riga['post_weekly_estimate'] != 0:
+                        numero_settimane_nel_mese += 1
+                for singola_riga in righe_tabella:
+                    # gestiamo la weekly estimate delle righe aggiunte nel caso di modifica simulazione o new_from_old (le riconosciamo dal fatto che hanno post_weekly_estimate=0)
+                    if not nuova_simulazione and singola_riga['post_weekly_estimate'] == 0:
+                        singola_riga['post_weekly_estimate_default'] = 0
+                        singola_riga['post_weekly_estimate_mock'] = None
+                        singola_riga['post_weekly_estimate_fuori_commessa'] = None
+                    else:
+                        if singola_riga['post_monthly_estimate_default'] and singola_riga['post_monthly_estimate_default']!=0:
+                            singola_riga['post_weekly_estimate_default'] = int(round(singola_riga['post_monthly_estimate_default'] / numero_settimane_nel_mese, 0))
+                        else:
+                            singola_riga['post_weekly_estimate_default'] = 0
+                        if singola_riga['post_monthly_estimate_mock'] and singola_riga['post_monthly_estimate_mock']!=0:
+                            singola_riga['post_weekly_estimate_mock'] = int(round(singola_riga['post_monthly_estimate_mock'] / numero_settimane_nel_mese, 0)) if singola_riga['post_monthly_estimate_mock'] != None else None
+                        else:
+                            singola_riga['post_weekly_estimate_mock'] = None
+                        if singola_riga['post_monthly_estimate_fuori_commessa'] and singola_riga['post_monthly_estimate_fuori_commessa']!=0:
+                            singola_riga['post_weekly_estimate_fuori_commessa'] = int(round(singola_riga['post_monthly_estimate_fuori_commessa'] / numero_settimane_nel_mese, 0)) if singola_riga['post_monthly_estimate_fuori_commessa'] != None else None
+                        else:
+                            singola_riga['post_weekly_estimate_fuori_commessa'] = None
     return JsonResponse({'nuova_simulazione':nuova_simulazione, 'lista_output_capacity_setting': lista_output_capacity_setting, 'tipo_capacita_selezionata': tipo_capacita_selezionata})
 
 
@@ -355,6 +390,7 @@ def ajax_salvataggio_simulazione_step1(request):
     stato = 'Bozza'
     radiobox_now = request.GET.get('bozza_radiobox_now')
     radiobox_schedule = request.GET.get('bozza_radiobox_schedule')
+    flag_residui = True if request.GET.get('bozza_radiobox_residui_si')=='true' else False
     input_datetime_schedule = request.GET.get('input_datetime_schedule')
     if radiobox_now == 'true':
         tipo_trigger = 'Now'
@@ -368,7 +404,7 @@ def ajax_salvataggio_simulazione_step1(request):
     mese_da_simulare = request.GET.get('bozza_mese_da_simulare')
     tipo_capacita_da_modificare = None
     tipo_simulazione = 'Manuale'
-    id_simulazione_salvata = salvataggio_db_nuova_simulazione(nome, descrizione, stato, tipo_trigger, timestamp_esecuzione, mese_da_simulare, tipo_capacita_da_modificare, tipo_simulazione)
+    id_simulazione_salvata = salvataggio_db_nuova_simulazione(nome, descrizione, stato, tipo_trigger, timestamp_esecuzione, mese_da_simulare, tipo_capacita_da_modificare, tipo_simulazione, flag_residui)
     return JsonResponse({'id_simulazione_salvata': id_simulazione_salvata.ID})
 
 
@@ -462,6 +498,15 @@ def recupero_lista_mesi_simulazione_univoci(pagina_target):
     """
     with connection.cursor() as cursor:
         if pagina_target == 'nuova_simulazione':
+            # AMBIENTE DI DEV
+            '''
+            cursor.execute("""
+                SELECT DISTINCT TO_CHAR("DELIVERY_DATE", 'yyyy-MM') as anno_mese
+                FROM public."SENDER_LIMIT"
+                ORDER BY anno_mese
+            """)
+            '''
+            # AMBIENTE DI PROD
             cursor.execute("""
                 SELECT DISTINCT TO_CHAR("DELIVERY_DATE", 'yyyy-MM') as anno_mese
                 FROM public."SENDER_LIMIT"
@@ -506,12 +551,16 @@ def calcolo_prima_settimana(data_string):
 
 
 
-def crea_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tipo_trigger, timestamp_esecuzione):
+def crea_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tipo_trigger, timestamp_esecuzione, flag_residui):
     """
     Questa funzione crea un nuovo trigger eventbridge scheduler su AWS
     
     Args:
         id_simulazione (string): identificativo univoco della simulazione di riferimento
+        mese_da_simulare (string): mese della simulazione da salvare sul db, formato yyyy-MM
+        tipo_trigger (string):  tipo trigger della simulazione aggiornato da salvare sul db
+        timestamp_esecuzione (datetime): datetime now nel formato yyyy-MM-dd HH:mm:ss
+        flag_residui (boolean): flag selezionabile nello STEP 1 che consente all'utente di decidere se recuperare o meno i residui durante la simulazione
     """
     settimana_del_mese_simulazione = calcolo_prima_settimana(mese_da_simulare)
     config = Config(retries={'mode': 'standard', 'max_attempts': 10})
@@ -520,7 +569,8 @@ def crea_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tipo_tr
     payload = {
         "mese_simulazione": settimana_del_mese_simulazione, # formato yyyy-MM-dd
         "id_simulazione_manuale": str(id_simulazione),
-        "tipo_simulazione": "Manuale"
+        "tipo_simulazione": "Manuale",
+        "gestione_residui_simulazione": 1 if flag_residui else 0
     }
     if tipo_trigger=='Now':
         schedule_time = (datetime.now(ZoneInfo("Europe/Rome")) + timedelta(minutes=2)).astimezone(timezone.utc).replace(tzinfo=None).replace(microsecond=0).isoformat()
@@ -540,12 +590,16 @@ def crea_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tipo_tr
     ) 
 
 
-def modifica_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tipo_trigger, timestamp_esecuzione):
+def modifica_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tipo_trigger, timestamp_esecuzione, flag_residui):
     """
     Questa funzione modifica un trigger eventbridge scheduler esistente su AWS
     
     Args:
         id_simulazione (string): identificativo univoco della simulazione di riferimento
+        mese_da_simulare (string): mese della simulazione da salvare sul db, formato yyyy-MM
+        tipo_trigger (string):  tipo trigger della simulazione aggiornato da salvare sul db
+        timestamp_esecuzione (datetime): datetime now nel formato yyyy-MM-dd HH:mm:ss
+        flag_residui (boolean): flag selezionabile nello STEP 1 che consente all'utente di decidere se recuperare o meno i residui durante la simulazione
     """
     settimana_del_mese_simulazione = calcolo_prima_settimana(mese_da_simulare)
     config = Config(retries={'mode': 'standard', 'max_attempts': 10})
@@ -554,7 +608,8 @@ def modifica_trigger_eventbridge_scheduler(id_simulazione, mese_da_simulare, tip
     payload = {
         "mese_simulazione": settimana_del_mese_simulazione, # formato yyyy-MM-dd
         "id_simulazione_manuale": str(id_simulazione),
-        "tipo_simulazione": "Manuale"
+        "tipo_simulazione": "Manuale",
+        "gestione_residui_simulazione": 1 if flag_residui else 0
     }
     if tipo_trigger=='Now':
         schedule_time = (datetime.now(ZoneInfo("Europe/Rome")) + timedelta(minutes=2)).astimezone(timezone.utc).replace(tzinfo=None).replace(microsecond=0).isoformat()
@@ -598,13 +653,14 @@ def recupero_parametri_input_utente(request):
     Returns:
         string: nome della simulazione inserito dall'utente
         string: descrizione della simulazione inserita dall'utente
-        string: datetime now nel formato yyyy-MM-dd HH:mm:ss
+        datetime: datetime dello start della simulazione nel formato yyyy-MM-dd HH:mm:ss
         string: schedule o now
         string: Bozza o Schedulata-Inlavorazione
         string: mese della simulazione scelto dall'utente, formato yyyy-MM
         string: BAU, Picco o Combinata
         dict: capacità inserite in input dall'utente con relative informazioni (regione,cod_sigla_provincia,product,postalizzazioni_mensili,postalizzazioni_settimanali,inizioPeriodoValidita,finePeriodoValidita,capacita_reale,flag_default,capacita_bau_originale)
         list: lista di dizionari dati delle tabelle MOCK
+        bool: flag selezionabile nello STEP 1 che consente all'utente di decidere se recuperare o meno i residui durante la simulazione
     """
     nome_simulazione = request.POST['nome_simulazione']
     descrizione_simulazione = None
@@ -621,7 +677,9 @@ def recupero_parametri_input_utente(request):
     else:
         timestamp_esecuzione = None
         tipo_trigger = None
-    
+    flag_residui = None
+    if 'residuo_radiobutton_trigger' in request.POST:
+        flag_residui = True if request.POST['radiobutton_trigger']=='true' else False
     if request.POST['stato'] == 'Bozza':
         stato = 'Bozza'
     elif request.POST['stato'] == 'Schedulata-Inlavorazione':
@@ -642,9 +700,9 @@ def recupero_parametri_input_utente(request):
         capacita_json = json.loads(capacita_json)
     except (TypeError, json.JSONDecodeError):
         capacita_json = {}
-    return nome_simulazione,descrizione_simulazione,timestamp_esecuzione,tipo_trigger,stato,mese_da_simulare,tipo_capacita_da_modificare,capacita_json,lista_tabelle_mock
+    return nome_simulazione,descrizione_simulazione,timestamp_esecuzione,tipo_trigger,stato,mese_da_simulare,tipo_capacita_da_modificare,capacita_json,lista_tabelle_mock,flag_residui
 
-def salvataggio_db_nuova_simulazione(nome_simulazione,descrizione_simulazione,stato,tipo_trigger,timestamp_esecuzione,mese_da_simulare,tipo_capacita_da_modificare,tipo_simulazione):
+def salvataggio_db_nuova_simulazione(nome_simulazione,descrizione_simulazione,stato,tipo_trigger,timestamp_esecuzione,mese_da_simulare,tipo_capacita_da_modificare,tipo_simulazione, flag_residui):
     """
     Questa funzione gestisce il caso di inserimento sul db di una nuova simulazione
     
@@ -653,10 +711,11 @@ def salvataggio_db_nuova_simulazione(nome_simulazione,descrizione_simulazione,st
         descrizione_simulazione (string): descrizione della simulazione da salvare sul db
         stato (string): stato della simulazione da salvare sul db
         tipo_trigger (string): tipo trigger della simulazione da salvare sul db
-        timestamp_esecuzione (string): datetime now nel formato yyyy-MM-dd HH:mm:ss
+        timestamp_esecuzione (datetime): datetime dello start della simulazione nel formato yyyy-MM-dd HH:mm:ss
         mese_da_simulare (string): mese della simulazione da salvare sul db, formato yyyy-MM
         tipo_capacita_da_modificare (string): tipo capacità modificata della simulazione da salvare sul db
         tipo_simulazione (string): tipo trigger della simulazione da salvare sul db
+        flag_residui (boolean): flag selezionabile nello STEP 1 che consente all'utente di decidere se recuperare o meno i residui durante la simulazione
 
     Returns:
         int: identificativo univoco della simulazione salvata
@@ -670,13 +729,14 @@ def salvataggio_db_nuova_simulazione(nome_simulazione,descrizione_simulazione,st
         START_TIMESTAMP = timestamp_esecuzione,
         MESE_SIMULAZIONE = mese_da_simulare,
         TIPO_CAPACITA = tipo_capacita_da_modificare,
-        TIPO_SIMULAZIONE = tipo_simulazione
+        TIPO_SIMULAZIONE = tipo_simulazione,
+        FLAG_RESIDUI = flag_residui
     )
     if stato != 'Bozza':
         # try-except inserito perché potrebbero esserci errori durante la creazione del trigger eventbridge scheduler che non dipendono dalla webapp
         try:
             # creare nuovo trigger evendbridge scheduler one-shot che avvia la Step Function
-            crea_trigger_eventbridge_scheduler(id_simulazione_salvata.ID, mese_da_simulare, tipo_trigger, timestamp_esecuzione)
+            crea_trigger_eventbridge_scheduler(id_simulazione_salvata.ID, mese_da_simulare, tipo_trigger, timestamp_esecuzione, flag_residui)
         except:
             # eliminiamo il record appena inserito
             id_simulazione_salvata.delete()
@@ -721,7 +781,7 @@ def salvataggio_tabelle_mock(lista_tabelle_mock,istanza_simulazione,mese_da_simu
         )
 
 
-def aggiornamento_db_simulazione_esistente(id_simulazione,nome_simulazione,descrizione_simulazione,stato,tipo_trigger,timestamp_esecuzione,mese_da_simulare,tipo_capacita_da_modificare,tipo_simulazione):
+def aggiornamento_db_simulazione_esistente(id_simulazione,nome_simulazione,descrizione_simulazione,stato,tipo_trigger,timestamp_esecuzione,mese_da_simulare,tipo_capacita_da_modificare,tipo_simulazione,flag_residui):
     """
     Questa funzione gestisce il caso di aggiornamento sul db di una simulazione esistente
     
@@ -731,10 +791,11 @@ def aggiornamento_db_simulazione_esistente(id_simulazione,nome_simulazione,descr
         descrizione_simulazione (string): descrizione della simulazione aggiornato da salvare sul db
         stato (string): stato della simulazione aggiornato da salvare sul db
         tipo_trigger (string): tipo trigger della simulazione aggiornato da salvare sul db
-        timestamp_esecuzione (string): datetime now nel formato yyyy-MM-dd HH:mm:ss
+        timestamp_esecuzione (datetime): datetime dello start della simulazione nel formato yyyy-MM-dd HH:mm:ss
         mese_da_simulare (string): mese della simulazione aggiornato da salvare sul db, formato yyyy-MM
         tipo_capacita_da_modificare (string): tipo capacità modificata della simulazione aggiornato da salvare sul db
         tipo_simulazione (string): tipo trigger della simulazione aggiornato da salvare sul db
+        flag_residui (boolean): flag selezionabile nello STEP 1 che consente all'utente di decidere se recuperare o meno i residui durante la simulazione
 
     Returns:
         int: identificativo univoco della simulazione modificata
@@ -750,148 +811,21 @@ def aggiornamento_db_simulazione_esistente(id_simulazione,nome_simulazione,descr
     simulazione_da_modificare.MESE_SIMULAZIONE = mese_da_simulare
     simulazione_da_modificare.TIPO_CAPACITA = tipo_capacita_da_modificare
     simulazione_da_modificare.TIPO_SIMULAZIONE = tipo_simulazione
+    simulazione_da_modificare.FLAG_RESIDUI = flag_residui
     simulazione_da_modificare.save()
     id_simulazione_salvata = simulazione_da_modificare  
     if stato_precedente == 'Schedulata':
         if stato == 'Schedulata':
             # modificare trigger evendbridge scheduler one-shot esistente che avvia la Step Function
-            modifica_trigger_eventbridge_scheduler(id_simulazione_salvata.ID, mese_da_simulare, tipo_trigger, timestamp_esecuzione)
+            modifica_trigger_eventbridge_scheduler(id_simulazione_salvata.ID, mese_da_simulare, tipo_trigger, timestamp_esecuzione, flag_residui)
         elif stato == 'Bozza':
             # rimozione trigger eventbridge scheduler presente
             rimuovi_trigger_eventbridge_scheduler(id_simulazione_salvata.ID)
     elif stato_precedente == 'Bozza':
         if stato == 'Schedulata' or stato == 'In lavorazione':
             # creare nuovo trigger evendbridge scheduler one-shot che avvia la Step Function
-            crea_trigger_eventbridge_scheduler(id_simulazione_salvata.ID, mese_da_simulare, tipo_trigger, timestamp_esecuzione)
+            crea_trigger_eventbridge_scheduler(id_simulazione_salvata.ID, mese_da_simulare, tipo_trigger, timestamp_esecuzione, flag_residui)
     return id_simulazione_salvata
-
-
-def upsert_capacita_db(lista_all_capacita_modificate,lista_old_capacita_modificate,tipo_capacita_da_modificare,capacita_json,last_update_timestamp,id_simulazione_salvata):
-    """
-    Questa funzione aggiorna sul db le capacità scelte dall'utente
-    
-    Args:
-        lista_all_capacita_modificate (list): lista capacità già presenti sul db, recuperate dalla tabella del db denominata 'CAPACITA_SIMULATE'
-        lista_old_capacita_modificate (list): lista_all_capacita_modificate escluse le capacità con ACTIVATION_DATE_TO settata a NULL
-        tipo_capacita_da_modificare (string): BAU, Picco o Combinata
-        capacita_json (dict): capacità inserite in input dall'utente con relative informazioni (regione,cod_sigla_provincia,product,postalizzazioni_mensili,postalizzazioni_settimanali,inizioPeriodoValidita,finePeriodoValidita,capacita_reale,flag_default,capacita_bau_originale)
-        last_update_timestamp (string): datetime now nel formato yyyy-MM-dd HH:mm:ss
-        id_simulazione_salvata (int): identificativo univoco della simulazione di riferimento
-    """
-    lista_all_capacita_modificate.filter(ACTIVATION_DATE_TO__isnull=True).delete() # rimuoviamo vecchie capacità con ACTIVATION_DATE_TO NULL
-    lista_nuove_capacita_da_salvare = [] # nuove capacità con ACTIVATION_DATE_TO NULL + eventuali capacità aggiuntive
-    lookup = {}
-    # existing_keys -> lista delle triplette recapitista,provincia,date_from già presenti
-    existing_keys = set()
-    for recapitista, righe_tabella in capacita_json.items():
-        # e.g. righe_tabella: [{'regione': 'Abruzzo', 'cod_sigla_provincia': 'AQ', 'product': '890-AR', 'postalizzazioni_mensili': '460', 'postalizzazioni_settimanali': '153', 'inizioPeriodoValidita': '20/10/2025', 'finePeriodoValidita': '26/10/2025', 'capacita': '50', 'capacita_reale': '1500'}, {'regione': 'Abruzzo', 'cod_sigla_provincia': 'AQ', 'product': '890-AR', 'postalizzazioni_mensili': '460', 'postalizzazioni_settimanali': '153', 'inizioPeriodoValidita': '27/10/2025', 'finePeriodoValidita': '02/11/2025', 'capacita': '1500', 'capacita_reale': '1500'},...]
-        # inizializzazione variabili che tengono conto dell'iterazione precedente per le capacità con ACTIVATION_DATE_TO NULL 
-        recapregioneprovincia_precedente = None
-        capacita_reale_precedente_prima_settimana = None
-        capacita_reale_attuale_prima_settimana = None
-        postalizzazioni_mensili_precedente = None
-        postalizzazioni_settimanali_precedente = None
-        activation_date_from_precedente = None
-        product_890_precedente = None
-        product_ar_precedente = None
-        for row in righe_tabella:
-            key = (recapitista, row["cod_sigla_provincia"], datetime.strptime(row['inizioPeriodoValidita']+' 00:00:00', '%d/%m/%Y %H:%M:%S'))
-            lookup[key] = (row['finePeriodoValidita'],row['postalizzazioni_mensili'],row['regione'],row['product'],row['capacita'],row['capacita_reale'],row['flag_default'])
-            # aggiornamento dati iterazione precedente e corrente
-            recapregioneprovincia_corrente = recapitista+'__'+row['regione']+'__'+row['cod_sigla_provincia']
-            postalizzazioni_mensili_corrente = row['postalizzazioni_mensili']
-            postalizzazioni_settimanali_corrente = row['postalizzazioni_settimanali']
-            activation_date_from_corrente = row['inizioPeriodoValidita']
-            product_890_corrente = True if '890' in row['product'] else False
-            product_ar_corrente = True if 'AR' in row['product'] else False
-            # cattura capacità reale prima settimana di recapitista-recione-provincia
-            if recapregioneprovincia_precedente != recapregioneprovincia_corrente:
-                capacita_reale_precedente_prima_settimana = capacita_reale_attuale_prima_settimana
-                # per tipo capacita "Combinata" dobbiamo impostare come capacità quella di BAU (di una delle settimane del mese selezionato, dato che sono uguali) per la capacità dopo l'ultima settimana (ACTIVATION_DATE_TO = None)
-                if tipo_capacita_da_modificare == 'Combinata':
-                    capacita_reale_attuale_prima_settimana = row['capacita_bau_originale']
-                else:
-                    capacita_reale_attuale_prima_settimana = row['capacita_reale']
-            # capacità con ACTIVATION_DATE_TO NULL da aggiungere ad ogni recapitista-regione-provincia a partire dalla settimana successiva all'ultima specificata dall'utente
-            if recapregioneprovincia_precedente != recapregioneprovincia_corrente and recapregioneprovincia_precedente != None:
-                lista_nuove_capacita_da_salvare.append(
-                    table_capacita_simulate(
-                        UNIFIED_DELIVERY_DRIVER = recapregioneprovincia_precedente.split('__')[0],
-                        ACTIVATION_DATE_FROM = datetime.strptime(activation_date_from_precedente+' 00:00:00', "%d/%m/%Y %H:%M:%S") + timedelta(days=7),
-                        ACTIVATION_DATE_TO = None,
-                        CAPACITY = capacita_reale_precedente_prima_settimana,
-                        SUM_MONTHLY_ESTIMATE = postalizzazioni_mensili_precedente,
-                        SUM_WEEKLY_ESTIMATE = postalizzazioni_settimanali_precedente,
-                        REGIONE = recapregioneprovincia_precedente.split('__')[1],
-                        COD_SIGLA_PROVINCIA = recapregioneprovincia_precedente.split('__')[2],
-                        PRODUCT_890 = product_890_precedente,
-                        PRODUCT_AR = product_ar_precedente,
-                        LAST_UPDATE_TIMESTAMP = last_update_timestamp,
-                        FLAG_DEFAULT = False if tipo_capacita_da_modificare == 'Picco' else True,
-                        SIMULAZIONE_ID = id_simulazione_salvata
-                    )
-                )
-            # aggiornamento dati iterazione precedente e corrente
-            recapregioneprovincia_precedente = recapregioneprovincia_corrente
-            postalizzazioni_mensili_precedente = postalizzazioni_mensili_corrente
-            postalizzazioni_settimanali_precedente = postalizzazioni_settimanali_corrente
-            activation_date_from_precedente = activation_date_from_corrente
-            product_890_precedente = product_890_corrente
-            product_ar_precedente = product_ar_corrente
-
-        # capacità con ACTIVATION_DATE_TO NULL -> ultima riga prima di cambiare recapitista
-        lista_nuove_capacita_da_salvare.append(
-            table_capacita_simulate(
-                UNIFIED_DELIVERY_DRIVER = recapitista,
-                ACTIVATION_DATE_FROM = datetime.strptime(row['inizioPeriodoValidita']+' 00:00:00', "%d/%m/%Y %H:%M:%S") + timedelta(days=7),
-                ACTIVATION_DATE_TO = None,
-                CAPACITY = capacita_reale_attuale_prima_settimana,
-                SUM_MONTHLY_ESTIMATE = row['postalizzazioni_mensili'],
-                SUM_WEEKLY_ESTIMATE = row['postalizzazioni_settimanali'],
-                REGIONE = row['regione'],
-                COD_SIGLA_PROVINCIA = row['cod_sigla_provincia'],
-                PRODUCT_890 = True if '890' in row['product'] else False,
-                PRODUCT_AR = True if 'AR' in row['product'] else False,
-                LAST_UPDATE_TIMESTAMP = last_update_timestamp,
-                FLAG_DEFAULT = False if tipo_capacita_da_modificare == 'Picco' else True,
-                SIMULAZIONE_ID = id_simulazione_salvata
-            )
-        )
-
-    for singola_capacita in lista_old_capacita_modificate:
-        key = (singola_capacita.UNIFIED_DELIVERY_DRIVER, singola_capacita.COD_SIGLA_PROVINCIA, singola_capacita.ACTIVATION_DATE_FROM)
-        if key in lookup:
-            singola_capacita.CAPACITY = lookup[key][4]
-            singola_capacita.FLAG_DEFAULT = False if lookup[key][6] == '0' else True
-            
-        existing_keys.add(key)
-    for key,riga in lookup.items():
-        # e.g. key: ('Poste', 'FI', datetime.datetime(2025, 11, 3, 0, 0)) -> UNIFIED_DELIVERY_DRIVER, COD_SIGLA_PROVINCIA, ACTIVATION_DATE_FROM
-        # e.g. riga: ('09/11/2025', '460', 'Abruzzo', '890-AR', '1000', '1000', 'BAU') -> ACTIVATION_DATE_TO, SUM_MONTHLY_ESTIMATE, REGIONE, PRODOTTI, capacità modificata dall'utente, capacita_reale
-        if key not in existing_keys:
-            recapitista, cod_sigla_provincia, activation_date_from = key
-            lista_nuove_capacita_da_salvare.append(
-                table_capacita_simulate(
-                    UNIFIED_DELIVERY_DRIVER=recapitista,
-                    COD_SIGLA_PROVINCIA=cod_sigla_provincia,
-                    ACTIVATION_DATE_FROM=activation_date_from,
-                    ACTIVATION_DATE_TO = datetime.strptime(riga[0]+' 23:59:59', '%d/%m/%Y %H:%M:%S'),
-                    SUM_MONTHLY_ESTIMATE = riga[1],
-                    SUM_WEEKLY_ESTIMATE = 0,
-                    REGIONE = riga[2],
-                    PRODUCT_890 = True if '890' in riga[3] else False,
-                    PRODUCT_AR = True if 'AR' in riga[3] else False,
-                    LAST_UPDATE_TIMESTAMP = last_update_timestamp,
-                    CAPACITY=riga[4],
-                    FLAG_DEFAULT = False if riga[6] == '0' else True,
-                    SIMULAZIONE_ID = id_simulazione_salvata
-                )
-            )
-    # aggiorniamo le righe esistenti per i campi "CAPACITY" e "FLAG_DEFAULT"
-    table_capacita_simulate.objects.bulk_update(lista_old_capacita_modificate,["CAPACITY","FLAG_DEFAULT"])
-    if len(lista_nuove_capacita_da_salvare) != 0:
-        # inseriamo eventuali nuove righe
-        table_capacita_simulate.objects.bulk_create(lista_nuove_capacita_da_salvare)
 
 
 def inserimento_nuove_capacita_db(tipo_capacita_da_modificare,capacita_json,last_update_timestamp,id_simulazione_salvata):

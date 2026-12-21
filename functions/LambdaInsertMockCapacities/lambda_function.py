@@ -390,7 +390,7 @@ def lambda_handler(event, context):
     elif event['tipo_simulazione'] == 'Automatizzata':
         id_simulazione = event["output_lambda_ConfigurazioneSimulazione"]['Payload']['id_simulazione_automatizzata']
     else:
-        raise Exception('tipo_simulazione non conforme')
+        raise Exception('Parametro tipo_simulazione non conforme')
     objects = s3_client.list_objects_v2(Bucket=source_bucket, Prefix=f'StepFunction_ListaFileImportData/id_simulazione_{id_simulazione}/')
     for obj in objects.get("Contents", []):
         if obj["Key"][-4:] == '.csv':
@@ -418,4 +418,4 @@ def lambda_handler(event, context):
         return {'statusCode': 200, 'lista_file_csv_caricati': lista_file_csv_caricati, 'errori_presenti':0}
 
     else:
-        raise Exception('tipo_simulazione non conforme')
+        raise Exception('Parametro tipo_simulazione non conforme')
