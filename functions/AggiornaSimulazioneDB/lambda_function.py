@@ -62,7 +62,7 @@ def lambda_handler(event, context):
     elif event['tipo_simulazione'] == 'Manuale':
         id_simulazione = event['id_simulazione_manuale']
     else:
-        raise Exception('tipo_simulazione non conforme')
+        raise Exception('Parametro tipo_simulazione non conforme')
     # calcoliamo il datetime now
     datetime_now = datetime.now(ZoneInfo("Europe/Rome")).strftime('%Y-%m-%d %H:%M:%S')
     # in base all'output dei task precedenti capiamo se lo stato è 'Lavorata' o 'Fallita' -> la prima condizione ci fa capire che abbiamo effettuato tutti i RUN_ALGORITHM con successo, la seconda che le postalizzazioni sono state importate con successo tramite IMPORT_DATA 

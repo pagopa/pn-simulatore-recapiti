@@ -188,7 +188,7 @@ def rimozione_capacity(cur, conn, id_simulazione):
 
     Args:
         cur (pg8000.legacy.Cursor): cursor per query su db
-        conn (pg8000.legacy.Connection): istanza di connessione al db che ci serve per committare l'operazione di delete che effettuiamo
+        conn (pg8000.legacy.Connection): istanza di connessione al db
         id_simulazione (string): identificativo univoco della simulazione sul db
     """
     cur.execute(f'''
@@ -202,7 +202,7 @@ def merge_capacita_simulate_delta(cur, conn):
 
     Args:
         cur (pg8000.legacy.Cursor): cursor per query su db
-        conn (pg8000.legacy.Connection): istanza di connessione al db che ci serve per committare l'operazione di delete che effettuiamo
+        conn (pg8000.legacy.Connection): istanza di connessione al db
     """
     cur.execute(
         '''
@@ -292,7 +292,7 @@ def lambda_handler(event, context):
         rimozione_capacity(cur, conn, id_simulazione)
         merge_capacita_simulate_delta(cur, conn)
     else:
-        raise Exception('Parametro tipo_simulazione non valorizzato')
+        raise Exception('Parametro tipo_simulazione non conforme')
 
     # chiusura connessione
     cur.close()

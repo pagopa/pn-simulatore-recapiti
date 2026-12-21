@@ -91,7 +91,7 @@ def gestione_recupero_mesi_intermedi(mesi_in_avanti, anno_partenza, mese_partenz
         mese_partenza (int): mese di riferimento
     
     Returns:
-        list: lista di dizionari (nel formato {"mese_simulazione": "yyyy-MM-dd"}) 
+        list: lista di dizionari (nel formato {"mese_simulazione": "yyyy-MM-dd"})
     """
     mesi_intermedi_recupero_dati = []
     for i in range(mesi_in_avanti):
@@ -104,17 +104,13 @@ def gestione_recupero_mesi_intermedi(mesi_in_avanti, anno_partenza, mese_partenz
         mesi_intermedi_recupero_dati.append({"mese_recupero_dati": prima_settimana_da_processare})
     return mesi_intermedi_recupero_dati
 
-def lambda_handler(event, context):
-    # recupero variabili d'ambiente
-    secretsManager_SecretId = os.environ['secretsManager_SecretId']
-    db_host = os.environ['DB_HOST']
-    db_name = os.environ['DB_NAME']
-    db_port = os.environ['DB_PORT']
-    # recupero credenziali da SecretsManager
-    creds = recupero_credenziali_db(secretsManager_SecretId)
-    # connessione db
-    conn = connessione_db(db_host, db_name, db_port, creds)
-    # query
+def pulizia_tabelle_delta(conn):
+    """
+    Funzione che si occupa di svuotare le tabelle delta dal db
+
+    Args:
+        conn (pg8000.legacy.Connection): istanza di connessione al db
+    """
     cur = conn.cursor()
     # pulizia tabella "DECLARED_CAPACITY_DELTA"
     cur.execute('DELETE FROM public."DECLARED_CAPACITY_DELTA";')
@@ -122,8 +118,23 @@ def lambda_handler(event, context):
     # pulizia tabella "SENDER_LIMIT_DELTA"
     cur.execute('DELETE FROM public."SENDER_LIMIT_DELTA";')
     conn.commit()
+    # pulizia tabella "RESIDUI_PRODUZIONE_DELTA"
+    cur.execute('DELETE FROM public."RESIDUI_PRODUZIONE_DELTA";')
+    conn.commit()
     cur.close()
     conn.close()
+
+def recupero_mesi_target(event):
+    """
+    Funzione che si occupa di recuperare e calcolare mesi_recupero_dati e mese_simulazione
+
+    Args:
+        event (dict): contiene le variabili d'ambiente della StepFunction
+    
+    Returns:
+        list: mesi sui quali vogliamo effettuare il recupero dei dati
+        string: mese della simulazione automatizzata
+    """
     # datetime now
     datetime_now = datetime.now(ZoneInfo("Europe/Rome"))
     anno_partenza = datetime_now.year
@@ -159,14 +170,27 @@ def lambda_handler(event, context):
         datetime_target = datetime.strptime(f'{anno_partenza}-{mese_partenza}-01', '%Y-%m-%d') + relativedelta(months=mesi_in_avanti)
         mese_simulazione = recupero_prima_settimana_mese_da_processare(datetime_target.year, datetime_target.month)
         print(f'Il mese da simulare, che è stato calcolato considerando mesi_in_avanti ({mesi_in_avanti}) e cutoff ({cutoff}), è: {mese_simulazione}')
-    
     # sulla base del relativo parametro d'ambiente controlliamo se effettuare (o meno) il recupero dei dati intermedi nel caso in cui stiamo simulando n mesi in avanti. Nota: se stiamo recuperando dati nel passato non verranno recuperati i mesi intermedi
     if mesi_in_avanti > 0 and os.environ["recupero_mesi_intermedi"]=='True':
         mesi_recupero_dati.extend(gestione_recupero_mesi_intermedi(mesi_in_avanti, anno_partenza, mese_partenza))
-        
     # aggiungiamo la data di simulazione (formato "yyyy-MM-dd") nella lista delle date per il recupero dati
     mesi_recupero_dati.append({"mese_recupero_dati": mese_simulazione})
+    return mesi_recupero_dati, mese_simulazione
 
+def lambda_handler(event, context):
+    # recupero variabili d'ambiente
+    secretsManager_SecretId = os.environ['secretsManager_SecretId']
+    db_host = os.environ['DB_HOST']
+    db_name = os.environ['DB_NAME']
+    db_port = os.environ['DB_PORT']
+    # recupero credenziali da SecretsManager
+    creds = recupero_credenziali_db(secretsManager_SecretId)
+    # connessione db
+    conn = connessione_db(db_host, db_name, db_port, creds)
+    # funzione pulizia_tabelle_delta per svuotare le tabelle delta
+    pulizia_tabelle_delta(conn)
+    # funzione recupero_mesi_target per calcolare i mesi di recupero dati ed il mese per la simulazione automatizzata
+    mesi_recupero_dati, mese_simulazione = recupero_mesi_target(event)
     return {
         "mesi_recupero_dati": mesi_recupero_dati,
         "mese_simulazione": mese_simulazione 
