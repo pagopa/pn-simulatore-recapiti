@@ -182,7 +182,7 @@ if (mese_recupero_dati.year,mese_recupero_dati.month) == (date_today.year,date_t
         delivery_date_residui = delivery_date_residui - timedelta(days=7)
 elif (mese_recupero_dati.year,mese_recupero_dati.month) > (date_today.year,date_today.month):
     # SIMULAZIONE MESE FUTURO CUT-OFF (ricorda: da requisito, recuperiamo i residui solo se simuliamo il mese successivo)
-    if mese_recupero_dati.year == date_today.year and ((mese_recupero_dati.month - date_today.month) == 1):
+    if (mese_recupero_dati.year == date_today.year and (mese_recupero_dati.month - date_today.month) == 1) or (mese_recupero_dati.year != date_today.year and mese_recupero_dati.month == 1 and date_today.month == 12):
         delivery_date_residui = date_today - timedelta(days=date_today.weekday())
         # se siamo al lunedì della settimana corrente devo considerare quella precedente perché pianificazione gira il lunedì
         if date_today==delivery_date_residui:
