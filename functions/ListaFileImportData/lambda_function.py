@@ -146,7 +146,7 @@ def gestione_residui(prefix_s3,id_simulazione,prima_settimana_simulazione_string
                 delivery_date_residui = delivery_date_residui - timedelta(days=7)
         elif (prima_settimana_simulazione.year,prima_settimana_simulazione.month) > (date_today.year,date_today.month):
             # SIMULAZIONE MESE FUTURO CUT-OFF (ricorda: da requisito, recuperiamo i residui solo se simuliamo il mese successivo)
-            if prima_settimana_simulazione.year == date_today.year and ((prima_settimana_simulazione.month - date_today.month) == 1):
+            if (prima_settimana_simulazione.year == date_today.year and (prima_settimana_simulazione.month - date_today.month) == 1) or (prima_settimana_simulazione.year != date_today.year and prima_settimana_simulazione.month == 1 and date_today.month == 12):
                 delivery_date_residui = date_today - timedelta(days=date_today.weekday())
                 # se siamo al lunedì della settimana corrente devo considerare quella precedente perché pianificazione gira il lunedì
                 if date_today==delivery_date_residui:

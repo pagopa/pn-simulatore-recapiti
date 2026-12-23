@@ -172,16 +172,17 @@ if output_prefix == None:
     raise Exception("Nessuna folder input/yyyy/MM/dd_di_estrazione/yyyy_MM_simulazione su S3 creata negli ultimi 120 gg")
 
 
-path = output_prefix+'dati_extra/cap_capacities/original/'
+path_delete = output_prefix+'dati_extra/cap_capacities/original/'
 
 s3_resource = boto3.resource('s3')
 bucket = s3_resource.Bucket(s3_bucket) # eliminiamo eventuali cap capacities esistenti
-bucket.objects.filter(Prefix=path).delete()
- 
+bucket.objects.filter(Prefix=path_delete).delete()
+
+path_write = "s3://"+s3_bucket+"/"+output_prefix+'dati_extra/cap_capacities/original/'
 
 num_rows=df_capacity_tot.count()
 print(num_rows)
-df_capacity_tot.repartition(1).write.mode('overwrite').option('header',True).option('sep',';').option('quoteAll','False').format('csv').save(path)
+df_capacity_tot.repartition(1).write.mode('overwrite').option('header',True).option('sep',';').option('quoteAll','False').format('csv').save(path_write)
 
 
 
